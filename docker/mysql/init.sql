@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS t_stock (
   sku_id          BIGINT       NOT NULL,
   sku_name        VARCHAR(128) NOT NULL,
   total_stock     INT          NOT NULL COMMENT '总库存',
-  available_stock INT          NOT NULL COMMENT '可用库存（扣减后即预扣占用）',
+  available_stock INT          NOT NULL COMMENT '可用库存（单行模式；分桶模式下仅作初始总量，实际以 t_stock_bucket 之和为准）',
+  bucket_count    INT          NOT NULL DEFAULT 0 COMMENT '分桶数：0=单行模式，>0=分桶模式',
   version         INT          NOT NULL DEFAULT 0,
   updated_at      DATETIME(3)  NOT NULL,
   PRIMARY KEY (sku_id)
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS t_stock_reservation (
   order_no   VARCHAR(32) NOT NULL,
   sku_id     BIGINT      NOT NULL,
   qty        INT         NOT NULL,
+  bucket_no  INT                  COMMENT '命中的桶号（分桶模式）；单行模式为 NULL',
   status     VARCHAR(20) NOT NULL COMMENT 'RESERVED / CONFIRMED / RELEASED',
   created_at DATETIME(3) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
@@ -56,6 +58,27 @@ CREATE TABLE IF NOT EXISTS t_stock_reservation (
   UNIQUE KEY uk_order_sku (order_no, sku_id),
   KEY idx_status (status)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '库存预扣流水';
+
+CREATE TABLE IF NOT EXISTS t_stock_bucket (
+  sku_id          BIGINT NOT NULL,
+  bucket_no       INT    NOT NULL,
+  available_stock INT    NOT NULL COMMENT '该桶可用库存',
+  PRIMARY KEY (sku_id, bucket_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '热点库存分桶';
+
+CREATE TABLE IF NOT EXISTS t_reconcile_diff (
+  id         BIGINT      NOT NULL,
+  biz_type   VARCHAR(32) NOT NULL COMMENT 'STOCK',
+  biz_id     VARCHAR(64) NOT NULL COMMENT '业务键（如 sku_id）',
+  expected   BIGINT      NOT NULL COMMENT '数据库（权威）值',
+  actual     BIGINT      NOT NULL COMMENT '缓存/下游实际值',
+  diff       BIGINT      NOT NULL COMMENT 'expected - actual',
+  status     VARCHAR(16) NOT NULL COMMENT 'OPEN / RESOLVED',
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_type_biz (biz_type, biz_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '对账差异';
 
 -- ============================================================
 -- 支付域
@@ -138,7 +161,11 @@ CREATE TABLE IF NOT EXISTS t_order_status_log (
 -- ============================================================
 -- 演示种子数据
 -- ============================================================
-INSERT IGNORE INTO t_stock (sku_id, sku_name, total_stock, available_stock, version, updated_at) VALUES
-  (1001, 'iPhone 16 128G', 100, 100, 0, NOW(3)),
-  (1002, 'AirPods Pro 2', 200, 200, 0, NOW(3)),
-  (1003, 'MacBook Air M4', 50, 50, 0, NOW(3));
+INSERT IGNORE INTO t_stock (sku_id, sku_name, total_stock, available_stock, bucket_count, version, updated_at) VALUES
+  (1001, 'iPhone 16 128G', 100, 100, 4, 0, NOW(3)),
+  (1002, 'AirPods Pro 2', 200, 200, 0, 0, NOW(3)),
+  (1003, 'MacBook Air M4', 50, 50, 0, 0, NOW(3));
+
+-- SKU 1001 开启 4 桶：4 × 25 = 100（enable bucket: bucket_count>0 且每桶一行）
+INSERT IGNORE INTO t_stock_bucket (sku_id, bucket_no, available_stock) VALUES
+  (1001, 0, 25), (1001, 1, 25), (1001, 2, 25), (1001, 3, 25);

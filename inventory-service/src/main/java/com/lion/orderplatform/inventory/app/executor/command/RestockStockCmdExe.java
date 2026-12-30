@@ -3,6 +3,7 @@ package com.lion.orderplatform.inventory.app.executor.command;
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.common.enums.ReservationStatus;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockReservationGateway;
@@ -21,6 +22,7 @@ public class RestockStockCmdExe {
     private final StockGateway stockGateway;
     private final StockReservationGateway reservationGateway;
     private final StockCacheGateway stockCacheGateway;
+    private final StockBucketGateway stockBucketGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public void execute(String orderNo) {
@@ -36,7 +38,11 @@ public class RestockStockCmdExe {
                 continue; // 未确认（RESERVED）或已释放（RELEASED）-> 不回补
             }
             if (reservationGateway.restockIfConfirmed(reservation.id())) {
-                stockGateway.restore(reservation.skuId(), reservation.qty());
+                if (reservation.bucketNo() != null) {
+                    stockBucketGateway.restore(reservation.skuId(), reservation.bucketNo(), reservation.qty());
+                } else {
+                    stockGateway.restore(reservation.skuId(), reservation.qty());
+                }
                 stockCacheGateway.refund(reservation.skuId(), reservation.qty());
             }
         }

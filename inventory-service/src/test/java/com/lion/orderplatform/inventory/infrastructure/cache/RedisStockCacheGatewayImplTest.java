@@ -8,13 +8,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -78,5 +81,20 @@ class RedisStockCacheGatewayImplTest {
                 .thenThrow(new RuntimeException("redis down"));
 
         assertDoesNotThrow(() -> gateway.refund(1L, 2));
+    }
+
+    @Test
+    @DisplayName("readAvailable: 读取 stock:{sku} 数值；key 缺失或异常返回 null")
+    void readAvailable() {
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(stringRedisTemplate.opsForValue()).thenReturn(ops);
+        when(ops.get("stock:1")).thenReturn("12");
+        assertEquals(12L, gateway.readAvailable(1L));
+
+        when(ops.get("stock:2")).thenReturn(null);
+        assertNull(gateway.readAvailable(2L));
+
+        when(ops.get("stock:3")).thenThrow(new RuntimeException("redis down"));
+        assertNull(gateway.readAvailable(3L));
     }
 }

@@ -55,3 +55,4 @@ openspec list | openspec validate | openspec archive <change-id>
 | `openspec/changes/archive/2026-12-30-refactor-cola-layering-inventory-payment` | 已归档（M0 收尾）：inventory / payment COLA 分层 + ArchUnit |
 | `openspec/changes/archive/2026-12-30-m2-consistency-hardening` | 已归档（M2）：H2 并发/故障注入测试 + Redis 异常降级 |
 | `openspec/changes/archive/2026-12-30-m3-payment-refund` | 已归档（M3）：回调验签/金额校验 + 退款 + REFUNDED + restock |
+| `openspec/changes/archive/2026-12-30-m4-bucket-reconcile` | 已归档（M4）：热点库存分桶 + 库存对账 |

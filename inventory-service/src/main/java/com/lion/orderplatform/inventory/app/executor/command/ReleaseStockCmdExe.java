@@ -2,6 +2,7 @@ package com.lion.orderplatform.inventory.app.executor.command;
 
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockReservationGateway;
@@ -20,6 +21,7 @@ public class ReleaseStockCmdExe {
     private final StockGateway stockGateway;
     private final StockReservationGateway reservationGateway;
     private final StockCacheGateway stockCacheGateway;
+    private final StockBucketGateway stockBucketGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public void execute(String orderNo) {
@@ -37,9 +39,17 @@ public class ReleaseStockCmdExe {
             }
             // CAS 抢到迁移才回补库存，避免并发重复释放
             if (reservationGateway.releaseIfReserved(reservation.id())) {
-                stockGateway.restore(reservation.skuId(), reservation.qty());
+                restoreStock(reservation);
                 stockCacheGateway.refund(reservation.skuId(), reservation.qty());
             }
+        }
+    }
+
+    private void restoreStock(StockReservation reservation) {
+        if (reservation.bucketNo() != null) {
+            stockBucketGateway.restore(reservation.skuId(), reservation.bucketNo(), reservation.qty());
+        } else {
+            stockGateway.restore(reservation.skuId(), reservation.qty());
         }
     }
 }

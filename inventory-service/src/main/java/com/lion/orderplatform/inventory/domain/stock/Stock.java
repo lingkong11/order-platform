@@ -9,8 +9,14 @@ public class Stock {
     private final String skuName;
     private final int totalStock;
     private final int availableStock;
+    /** 分桶数：0 = 单行模式（直接更新 t_stock）；> 0 = 分桶模式（可用库存为桶之和） */
+    private final int bucketCount;
 
     public Stock(Long skuId, String skuName, int totalStock, int availableStock) {
+        this(skuId, skuName, totalStock, availableStock, 0);
+    }
+
+    public Stock(Long skuId, String skuName, int totalStock, int availableStock, int bucketCount) {
         if (availableStock < 0 || availableStock > totalStock) {
             throw new IllegalArgumentException("invalid stock: available=" + availableStock + ", total=" + totalStock);
         }
@@ -18,6 +24,7 @@ public class Stock {
         this.skuName = skuName;
         this.totalStock = totalStock;
         this.availableStock = availableStock;
+        this.bucketCount = bucketCount;
     }
 
     /** 可用库存是否足够预扣 qty 件。 */
@@ -39,5 +46,13 @@ public class Stock {
 
     public int availableStock() {
         return availableStock;
+    }
+
+    public int bucketCount() {
+        return bucketCount;
+    }
+
+    public boolean bucketed() {
+        return bucketCount > 0;
     }
 }

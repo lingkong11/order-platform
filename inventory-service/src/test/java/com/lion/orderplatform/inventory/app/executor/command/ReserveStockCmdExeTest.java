@@ -3,6 +3,7 @@ package com.lion.orderplatform.inventory.app.executor.command;
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockReservationGateway;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
@@ -41,12 +43,14 @@ class ReserveStockCmdExeTest {
     private StockReservationGateway reservationGateway;
     @Mock
     private StockCacheGateway stockCacheGateway;
+    @Mock
+    private StockBucketGateway stockBucketGateway;
 
     private ReserveStockCmdExe exe;
 
     @BeforeEach
     void setUp() {
-        exe = new ReserveStockCmdExe(stockGateway, reservationGateway, stockCacheGateway);
+        exe = new ReserveStockCmdExe(stockGateway, reservationGateway, stockCacheGateway, stockBucketGateway);
     }
 
     private static Stock stock(long skuId, int available) {
@@ -221,5 +225,39 @@ class ReserveStockCmdExeTest {
         BizException ex = assertThrows(BizException.class,
                 () -> exe.execute(cmd("O1", 1L, 0)));
         assertEquals(ErrorCode.B_BAD_REQUEST.getCode(), ex.getCode());
+    }
+
+    @Test
+    @DisplayName("reserve: 分桶模式起始桶不足 -> 顺序探测命中下一个桶，预扣记录写入桶号")
+    void reserve_bucketProbing() {
+        int bucketCount = 3;
+        int start = Math.floorMod(("O1:1").hashCode(), bucketCount);
+        int second = (start + 1) % bucketCount;
+        when(reservationGateway.find("O1", 1L)).thenReturn(null);
+        when(stockGateway.findById(1L)).thenReturn(new Stock(1L, "SKU", 10, 10, bucketCount));
+        when(stockCacheGateway.tryDeduct(1L, 2)).thenReturn(StockDeductOutcome.NO_KEY);
+        when(stockBucketGateway.deduct(1L, start, 2)).thenReturn(false);
+        when(stockBucketGateway.deduct(1L, second, 2)).thenReturn(true);
+
+        exe.execute(cmd("O1", 1L, 2));
+
+        ArgumentCaptor<StockReservation> captor = ArgumentCaptor.forClass(StockReservation.class);
+        verify(reservationGateway).save(captor.capture());
+        assertEquals(second, captor.getValue().bucketNo());
+        verify(stockGateway, never()).deduct(anyLong(), anyInt());
+    }
+
+    @Test
+    @DisplayName("reserve: 分桶模式全部桶都不足 -> B_STOCK_INSUFFICIENT")
+    void reserve_bucketsExhausted() {
+        int bucketCount = 2;
+        when(reservationGateway.find("O1", 1L)).thenReturn(null);
+        when(stockGateway.findById(1L)).thenReturn(new Stock(1L, "SKU", 10, 10, bucketCount));
+        when(stockCacheGateway.tryDeduct(1L, 2)).thenReturn(StockDeductOutcome.NO_KEY);
+        when(stockBucketGateway.deduct(anyLong(), anyInt(), anyInt())).thenReturn(false);
+
+        BizException ex = assertThrows(BizException.class, () -> exe.execute(cmd("O1", 1L, 2)));
+        assertEquals(ErrorCode.B_STOCK_INSUFFICIENT.getCode(), ex.getCode());
+        verify(reservationGateway, never()).save(any());
     }
 }

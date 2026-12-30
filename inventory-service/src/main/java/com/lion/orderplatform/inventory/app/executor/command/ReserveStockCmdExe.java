@@ -4,6 +4,7 @@ import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.common.SnowflakeIdGenerator;
 import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockReservationGateway;
@@ -28,6 +29,7 @@ public class ReserveStockCmdExe {
     private final StockGateway stockGateway;
     private final StockReservationGateway reservationGateway;
     private final StockCacheGateway stockCacheGateway;
+    private final StockBucketGateway stockBucketGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public void execute(ReserveStockCmd cmd) {
@@ -81,7 +83,10 @@ public class ReserveStockCmdExe {
         boolean redisDeducted = outcome == StockDeductOutcome.DEDUCTED;
         // NO_KEY：降级为纯 DB 条件更新（DB 是最终事实来源）
 
-        if (!stockGateway.deduct(skuId, qty)) {
+        // 分桶模式：按订单号哈希选起始桶并顺序探测；单行模式：直接条件更新 t_stock
+        Integer bucketNo = stock.bucketed() ? deductFromBuckets(orderNo, skuId, qty, stock.bucketCount()) : null;
+        boolean deducted = stock.bucketed() ? bucketNo != null : stockGateway.deduct(skuId, qty);
+        if (!deducted) {
             if (redisDeducted) {
                 stockCacheGateway.refund(skuId, qty);
             }
@@ -89,7 +94,7 @@ public class ReserveStockCmdExe {
         }
 
         try {
-            reservationGateway.save(StockReservation.reserved(SnowflakeIdGenerator.id(), orderNo, skuId, qty));
+            reservationGateway.save(StockReservation.reserved(SnowflakeIdGenerator.id(), orderNo, skuId, qty, bucketNo));
         } catch (DuplicateKeyException e) {
             if (redisDeducted) {
                 stockCacheGateway.refund(skuId, qty);
@@ -97,6 +102,18 @@ public class ReserveStockCmdExe {
             throw new BizException(ErrorCode.B_IDEMPOTENT_CONFLICT);
         }
         return true;
+    }
+
+    /** 从起始桶开始顺序探测，返回命中的桶号；全部不足返回 null。 */
+    private Integer deductFromBuckets(String orderNo, Long skuId, int qty, int bucketCount) {
+        int start = Math.floorMod((orderNo + ":" + skuId).hashCode(), bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            int bucketNo = (start + i) % bucketCount;
+            if (stockBucketGateway.deduct(skuId, bucketNo, qty)) {
+                return bucketNo;
+            }
+        }
+        return null;
     }
 
     private void validate(ReserveStockCmd cmd) {

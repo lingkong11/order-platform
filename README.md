@@ -24,7 +24,7 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：测试（174 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **工程化**：测试（188 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -55,7 +55,7 @@ flowchart LR
 | `common` | — | 公共 DTO / 枚举 / 错误码 / Snowflake / Outbox 与消费幂等基础设施 |
 | `gateway` | 8080 | 统一入口、路由转发、注入 `X-Request-Id` |
 | `order-service` | 8081 | 订单创建（幂等）、状态机、超时关单、支付事件消费、Outbox 投递 |
-| `inventory-service` | 8082 | 库存预扣 / 确认 / 释放（Redis Lua + DB 条件更新） |
+| `inventory-service` | 8082 | 库存预扣 / 确认 / 释放 / 回补（Redis Lua + DB 条件更新/分桶）+ 定时对账 |
 | `payment-service` | 8083 | 支付单、回调（mock）、Outbox 发布 `ORDER_PAID` |
 
 ## 快速开始
@@ -101,6 +101,7 @@ mvn -pl gateway spring-boot:run
 | `POST` | `/api/inventory/release` | 释放预扣 |
 | `POST` | `/api/inventory/restock` | 全额退款回补已确认的预扣 |
 | `GET` | `/api/inventory/{skuId}` | 查询库存 |
+| `GET` | `/api/inventory/reconcile-diffs` | 查询库存对账差异（OPEN、RESOLVED） |
 | `POST` | `/api/payments` | 创建支付单 |
 | `POST` | `/api/payments/{payNo}/callback` | 支付回调（mock 渠道，需 HMAC-SHA256 签名 + 金额 + 时间戳） |
 | `POST` | `/api/payments/{payNo}/refunds` | 退款（全额 / 部分，Header `Idempotency-Key` 可选） |
@@ -146,7 +147,7 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 174 个测试（单元 + H2 并发/故障注入），覆盖：
+共 188 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |

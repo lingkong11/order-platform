@@ -25,7 +25,7 @@
 | 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 174 个测试（含 18 条 ArchUnit 架构规则，7 个并发/故障注入用例） |
+| 测试 | 188 个测试（含 18 条 ArchUnit 架构规则，7 个并发/故障注入用例） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -190,12 +190,12 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 - **实现**：`stock:{skuId}` Lua 脚本原子判断+扣减 → DB `UPDATE t_stock SET available_stock = available_stock - ? WHERE sku_id=? AND available_stock >= ?` → 插入 `t_stock_reservation(RESERVED)`；部分 SKU 失败回补已扣 Redis+DB（补偿）。`t_stock_reservation` 唯一键 `(order_no, sku_id)` 防止同单重复预扣。
 - **验证**：✅ 实测（`ReserveStockConcurrencyTest`）：库存 10、50 线程并发 → 成功恰 10、`available_stock=0`、无负数；Redis 异常降级 `NO_KEY` 单测 + 并发测试（Redis 桩为降级态）均不超卖；部分失败回补见 `ReserveStockCmdExeTest`。详见 `docs/cases/C2-stock-oversell.md`。
 
-### C3 热点库存分桶（规划）
+### C3 热点库存分桶与对账
 
 - **问题**：单 SKU 库存行被上万 QPS 打满（大促秒杀）。
 - **方案对比**：`SELECT ... FOR UPDATE` 行锁 → 串行化，QPS 极低；单行 Redis + Lua → 单线程 Redis 成为瓶颈；**分桶**：把 1000 库存拆成 20 桶×50，请求哈希到桶，各自扣减，Redis 侧也按桶 key。
 - **实现**：`t_stock_bucket(sku_id, bucket_no, available_stock)`；预扣时 `bucket = hash(orderNo) % N`，桶空则按顺序找下一个有货桶（容忍策略）。
-- **验证**：压测对比单桶 vs 分桶的 QPS/TPS；保证总量不超卖（汇总校验）。
+- **验证**：✅ 实测（`BucketOversellConcurrencyTest`，H2 真实 SQL）：4 桶共 10、50 线程各预扣 1 → 成功恰 10、桶余额合计 0、无负数、预扣均记录桶号；对账 `ReconcileStockCmdExeTest` + `ReconcileStockH2Test` 覆盖差异 OPEN / 更新 / RESOLVED / 重新 OPEN / Redis 无 key 跳过，支持人工制造差异（`redis-cli DECRBY stock:1001 5`）。详见 `docs/cases/C3-hot-stock-bucket.md`。
 - **边界**：分桶后「总额度」管理复杂（补货要按桶分摊），下单失败重试需要回补对应桶。
 
 ### C4 超时未支付自动关单
@@ -280,7 +280,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 174 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 188 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
@@ -339,13 +339,13 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 | --- | --- | --- |
 | S1 下单主链路 | ✅ | — |
 | S2 幂等下单 | ✅ 实现 + 并发验证 | — |
-| S3 库存防超卖 | ✅ Lua + DB 条件更新 + 并发/降级验证 | 缺热点分桶（M4） |
+| S3 库存防超卖 | ✅ Lua + DB 条件更新 + 分桶 + 并发/降级验证 | — |
 | S4 超时关单 | ✅ 延迟消息 + 扫表 | 延迟消息丢失注入（扫描兜底单测已覆盖） |
 | S5 支付回调 | ✅ 幂等 + CAS + 验签 + 金额校验 + 并发验证 | 真实渠道证书验签留作扩展 |
 | S6 取消回补 | ✅ 取消/退款回补规则 + 幂等验证 | — |
 | S7 分布式事务 | ✅ Outbox + 补偿 + 并发/故障验证 | 见 `docs/cases/C6`（TCC/Saga 对照已补） |
 | S8 消息可靠性 | ✅ | 缺顺序消息、堆积监控 |
-| S9 对账 | ⬜ | 全部 |
+| S9 对账 | ✅ 定时对账 + `t_reconcile_diff`（OPEN/RESOLVED） | 自动修复差异（按 DB 刷新 Redis）暂不做 |
 | S10 状态流水 | ⬜ | `t_order_status_log` + 写入 |
 | S11 价格优惠 | ⬜ | 全部 |
 | S12 退款 | ✅ 全额/部分 + 幂等 + 并发上限 + `ORDER_REFUNDED` | 异步渠道退款回调（mock 同步成功） |

@@ -5,7 +5,10 @@ import com.lion.orderplatform.common.dto.OrderNoRequest;
 import com.lion.orderplatform.common.dto.ReserveRequest;
 import com.lion.orderplatform.inventory.app.InventoryServiceI;
 import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
+import com.lion.orderplatform.inventory.app.dto.ReconcileDiffDTO;
 import com.lion.orderplatform.inventory.app.dto.StockDTO;
+
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +46,11 @@ public class InventoryController {
     public Result<Void> restock(@RequestBody OrderNoRequest request) {
         inventoryService.restock(request.orderNo());
         return Result.ok();
+    }
+
+    @GetMapping("/reconcile-diffs")
+    public Result<List<ReconcileDiffDTO>> listReconcileDiffs() {
+        return Result.ok(inventoryService.listReconcileDiffs());
     }
 
     @GetMapping("/{skuId}")

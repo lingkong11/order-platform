@@ -18,6 +18,8 @@ public class StockDO {
     private String skuName;
     private Integer totalStock;
     private Integer availableStock;
+    /** 分桶数：0 = 单行模式；> 0 = 分桶模式（可用库存取桶之和） */
+    private Integer bucketCount;
     private Integer version;
     private LocalDateTime updatedAt;
 }

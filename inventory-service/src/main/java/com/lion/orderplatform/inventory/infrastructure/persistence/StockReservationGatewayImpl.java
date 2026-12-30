@@ -46,6 +46,7 @@ public class StockReservationGatewayImpl implements StockReservationGateway {
         entity.setOrderNo(reservation.orderNo());
         entity.setSkuId(reservation.skuId());
         entity.setQty(reservation.qty());
+        entity.setBucketNo(reservation.bucketNo());
         entity.setStatus(reservation.status().name());
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
@@ -94,6 +95,7 @@ public class StockReservationGatewayImpl implements StockReservationGateway {
                 entity.getOrderNo(),
                 entity.getSkuId(),
                 entity.getQty(),
-                ReservationStatus.valueOf(entity.getStatus()));
+                ReservationStatus.valueOf(entity.getStatus()),
+                entity.getBucketNo());
     }
 }

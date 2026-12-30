@@ -4,8 +4,11 @@ import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
 import com.lion.orderplatform.inventory.app.executor.command.ReserveStockCmdExe;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.stock.StockDeductOutcome;
+import com.lion.orderplatform.inventory.infrastructure.persistence.StockBucketGatewayImpl;
+import com.lion.orderplatform.inventory.infrastructure.persistence.StockBucketMapper;
 import com.lion.orderplatform.inventory.infrastructure.persistence.StockGatewayImpl;
 import com.lion.orderplatform.inventory.infrastructure.persistence.StockMapper;
 import com.lion.orderplatform.inventory.infrastructure.persistence.StockReservationGatewayImpl;
@@ -40,6 +43,7 @@ class ReserveStockConcurrencyTest {
     private static H2Db db;
     private static StockGatewayImpl stockGateway;
     private static StockReservationGatewayImpl reservationGateway;
+    private static StockBucketGateway stockBucketGateway;
     private static StockCacheGateway degradeCache;
 
     private ReserveStockCmdExe exe;
@@ -47,10 +51,11 @@ class ReserveStockConcurrencyTest {
     @BeforeAll
     static void initDb() {
         db = H2Db.start("inventory_concurrency")
-                .registerMappers(StockMapper.class, StockReservationMapper.class)
+                .registerMappers(StockMapper.class, StockReservationMapper.class, StockBucketMapper.class)
                 .runScript("h2/schema.sql");
-        stockGateway = new StockGatewayImpl(db.mapper(StockMapper.class));
+        stockGateway = new StockGatewayImpl(db.mapper(StockMapper.class), db.mapper(StockBucketMapper.class));
         reservationGateway = new StockReservationGatewayImpl(db.mapper(StockReservationMapper.class));
+        stockBucketGateway = new StockBucketGatewayImpl(db.mapper(StockBucketMapper.class));
         degradeCache = mock(StockCacheGateway.class);
         lenient().when(degradeCache.tryDeduct(anyLong(), anyInt())).thenReturn(StockDeductOutcome.NO_KEY);
     }
@@ -66,7 +71,7 @@ class ReserveStockConcurrencyTest {
         db.exec("DELETE FROM t_stock");
         db.exec("INSERT INTO t_stock (sku_id, sku_name, total_stock, available_stock, version, updated_at) "
                 + "VALUES (1, 'iPhone 16', 10, 10, 0, CURRENT_TIMESTAMP)");
-        exe = new ReserveStockCmdExe(stockGateway, reservationGateway, degradeCache);
+        exe = new ReserveStockCmdExe(stockGateway, reservationGateway, degradeCache, stockBucketGateway);
     }
 
     @Test

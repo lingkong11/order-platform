@@ -12,18 +12,30 @@ public class StockReservation {
     private final Long skuId;
     private final int qty;
     private final ReservationStatus status;
+    /** 命中的桶号（分桶模式）；单行模式为 null */
+    private final Integer bucketNo;
 
     public StockReservation(Long id, String orderNo, Long skuId, int qty, ReservationStatus status) {
+        this(id, orderNo, skuId, qty, status, null);
+    }
+
+    public StockReservation(Long id, String orderNo, Long skuId, int qty, ReservationStatus status, Integer bucketNo) {
         this.id = id;
         this.orderNo = orderNo;
         this.skuId = skuId;
         this.qty = qty;
         this.status = status;
+        this.bucketNo = bucketNo;
     }
 
-    /** 新建一条 RESERVED 预扣记录。 */
+    /** 新建一条 RESERVED 预扣记录（单行模式，无桶号）。 */
     public static StockReservation reserved(Long id, String orderNo, Long skuId, int qty) {
-        return new StockReservation(id, orderNo, skuId, qty, ReservationStatus.RESERVED);
+        return new StockReservation(id, orderNo, skuId, qty, ReservationStatus.RESERVED, null);
+    }
+
+    /** 新建一条 RESERVED 预扣记录（分桶模式，记录命中的桶号）。 */
+    public static StockReservation reserved(Long id, String orderNo, Long skuId, int qty, Integer bucketNo) {
+        return new StockReservation(id, orderNo, skuId, qty, ReservationStatus.RESERVED, bucketNo);
     }
 
     /** 仍处于 RESERVED（可确认 / 可释放）。 */
@@ -54,5 +66,9 @@ public class StockReservation {
 
     public ReservationStatus status() {
         return status;
+    }
+
+    public Integer bucketNo() {
+        return bucketNo;
     }
 }

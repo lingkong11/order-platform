@@ -30,7 +30,7 @@ flowchart LR
 | --- | --- | --- |
 | `gateway` | 8080 | 统一入口、路由（按路径转发到服务）、注入 `X-Request-Id` 链路标识 |
 | `order-service` | 8081 | 订单创建（幂等）、状态机、超时关单、支付事件消费、Outbox 投递 |
-| `inventory-service` | 8082 | 库存预扣 / 确认 / 释放；Redis Lua 原子扣减 + DB 条件更新 |
+| `inventory-service` | 8082 | 库存预扣 / 确认 / 释放 / 回补；Redis Lua + DB 条件更新（支持热点分桶）+ 定时对账 |
 | `payment-service` | 8083 | 支付单、回调（mock 渠道）、通过 Outbox 发布 `ORDER_PAID` |
 | `common` | — | 公共 DTO / 枚举 / 错误码 / Snowflake / Outbox 与消费幂等基础设施 |
 
@@ -39,7 +39,9 @@ flowchart LR
 ```
 t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at), refunded_amount 累计已退
 t_order_item       订单明细      PK id, KEY order_no
-t_stock            库存          PK sku_id
+t_stock            库存          PK sku_id, bucket_count（0=单行模式，>0=分桶模式）
+t_stock_bucket     库存分桶      PK (sku_id, bucket_no), available_stock
+t_reconcile_diff   对账差异      PK id, UK (biz_type, biz_id), status OPEN/RESOLVED
 t_stock_reservation 预扣流水     PK id, UK (order_no, sku_id), KEY status
 t_payment          支付单        PK id, UK pay_no, KEY order_no, refunded_amount 累计已退
 t_refund           退款单        PK id, UK refund_no, UK (pay_no, idem_key), KEY order_no
@@ -163,6 +165,8 @@ sequenceDiagram
 | 延迟消息丢失 | `OrderTimeoutScanner` 每 10s 扫过期订单兜底 |
 | 支付 / 超时并发 | 状态机条件更新（CAS），只有一个分支生效 |
 | 部分预扣失败 | `InventoryService.reserve` 逐 SKU 预扣，失败时回补此前已扣的 Redis 与 DB |
+| 热点库存行锁 | `bucket_count > 0` 时按 `hash(orderNo) % N` 选起始桶并顺序探测，单桶行锁；释放/退款回原桶（记录在 `t_stock_reservation.bucket_no`） |
+| Redis 与 DB 库存漂移 | `StockReconcileJob` 定时比对 DB（权威，分桶取桶之和）与 `stock:{sku}`，差异写 `t_reconcile_diff`（OPEN → RESOLVED），`GET /api/inventory/reconcile-diffs` 可查 |
 | 伪造 / 重放 / 金额篡改回调 | HMAC-SHA256 验签（常量时间比较）+ ±300s 时间窗 + 回调金额 = 支付单金额；order 消费时再校验 = 订单应付金额 |
 | 并发超额退款 | `t_payment.refunded_amount` 条件更新（`refunded_amount + ? <= amount`）；`uk(pay_no, idem_key)` 幂等键兜底重复提交 |
 | 退款后库存 | 全额退款且未发货：`inventory.restock`（`CONFIRMED → RELEASED` 回补 DB + Redis）；部分退款不回补 |

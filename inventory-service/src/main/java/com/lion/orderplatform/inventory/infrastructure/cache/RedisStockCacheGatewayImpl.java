@@ -63,6 +63,20 @@ public class RedisStockCacheGatewayImpl implements StockCacheGateway {
         }
     }
 
+    @Override
+    public Long readAvailable(Long skuId) {
+        try {
+            String value = stringRedisTemplate.opsForValue().get(stockKey(skuId));
+            if (value == null) {
+                return null;
+            }
+            return Long.parseLong(value.trim());
+        } catch (Exception e) {
+            log.warn("Redis stock read failed for sku {}: {}", skuId, e.getMessage());
+            return null;
+        }
+    }
+
     private static String stockKey(Long skuId) {
         return STOCK_KEY_PREFIX + skuId;
     }

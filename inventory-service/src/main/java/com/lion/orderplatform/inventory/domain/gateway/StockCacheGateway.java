@@ -12,4 +12,7 @@ public interface StockCacheGateway {
 
     /** 回补：失败只记日志，不抛异常（与主流程解耦）。 */
     void refund(Long skuId, int qty);
+
+    /** 读取缓存中的可用库存（对账用）；key 不存在或 Redis 异常返回 null。 */
+    Long readAvailable(Long skuId);
 }

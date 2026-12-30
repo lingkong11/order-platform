@@ -25,3 +25,6 @@ mybatis-plus:
 logging:
   level:
     com.lion.orderplatform: info
+
+inventory:
+  reconcile-interval-ms: 300000

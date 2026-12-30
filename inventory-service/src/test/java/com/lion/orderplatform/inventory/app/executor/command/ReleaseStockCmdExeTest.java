@@ -3,6 +3,7 @@ package com.lion.orderplatform.inventory.app.executor.command;
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.common.enums.ReservationStatus;
+import com.lion.orderplatform.inventory.domain.gateway.StockBucketGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockCacheGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockGateway;
 import com.lion.orderplatform.inventory.domain.gateway.StockReservationGateway;
@@ -33,12 +34,14 @@ class ReleaseStockCmdExeTest {
     private StockReservationGateway reservationGateway;
     @Mock
     private StockCacheGateway stockCacheGateway;
+    @Mock
+    private StockBucketGateway stockBucketGateway;
 
     private ReleaseStockCmdExe exe;
 
     @BeforeEach
     void setUp() {
-        exe = new ReleaseStockCmdExe(stockGateway, reservationGateway, stockCacheGateway);
+        exe = new ReleaseStockCmdExe(stockGateway, reservationGateway, stockCacheGateway, stockBucketGateway);
     }
 
     private static StockReservation reservation(String orderNo, long skuId, int qty, ReservationStatus status) {
@@ -112,5 +115,19 @@ class ReleaseStockCmdExeTest {
     void release_blankOrderNo() {
         BizException ex = assertThrows(BizException.class, () -> exe.execute(" "));
         assertEquals(ErrorCode.B_BAD_REQUEST.getCode(), ex.getCode());
+    }
+
+    @Test
+    @DisplayName("release: 分桶预扣 -> 回补到原桶（不走单行库存）")
+    void release_restoresToOriginalBucket() {
+        when(reservationGateway.findByOrderNo("O1")).thenReturn(List.of(
+                new StockReservation(1L, "O1", 1L, 2, ReservationStatus.RESERVED, 2)));
+        when(reservationGateway.releaseIfReserved(1L)).thenReturn(true);
+
+        exe.execute("O1");
+
+        verify(stockBucketGateway).restore(1L, 2, 2);
+        verify(stockGateway, never()).restore(anyLong(), anyInt());
+        verify(stockCacheGateway).refund(1L, 2);
     }
 }

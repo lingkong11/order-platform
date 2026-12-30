@@ -18,6 +18,8 @@ public class StockReservationDO {
     private String orderNo;
     private Long skuId;
     private Integer qty;
+    /** 命中的桶号（分桶模式）；单行模式为 NULL */
+    private Integer bucketNo;
     /** RESERVED / CONFIRMED / RELEASED */
     private String status;
     private LocalDateTime createdAt;

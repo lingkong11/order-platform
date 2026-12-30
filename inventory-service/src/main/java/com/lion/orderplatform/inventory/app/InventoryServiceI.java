@@ -1,7 +1,10 @@
 package com.lion.orderplatform.inventory.app;
 
 import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
+import com.lion.orderplatform.inventory.app.dto.ReconcileDiffDTO;
 import com.lion.orderplatform.inventory.app.dto.StockDTO;
+
+import java.util.List;
 
 public interface InventoryServiceI {
 
@@ -18,4 +21,9 @@ public interface InventoryServiceI {
     void restock(String orderNo);
 
     StockDTO getStock(Long skuId);
+
+    /** 库存对账：比对 DB 权威库存与 Redis 缓存，差异写入 t_reconcile_diff。 */
+    void reconcileStock();
+
+    List<ReconcileDiffDTO> listReconcileDiffs();
 }
