@@ -11,13 +11,12 @@ import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 /**
  * 支付成功处理用例（消费 ORDER_PAID 事件）：
@@ -55,7 +54,7 @@ public class HandleOrderPaidCmdExe {
         if (order.status() == OrderStatus.PENDING_PAYMENT) {
             order.markPaid();
             boolean updated = orderGateway.updateStatus(message.orderNo(),
-                    List.of(OrderStatus.PENDING_PAYMENT), OrderStatus.PAID);
+                    OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, StatusChangeReason.PAYMENT);
             if (updated) {
                 inventoryGateway.confirm(message.orderNo());
                 outboxService.enqueue(Topics.ORDER_PAID_CONFIRMED,

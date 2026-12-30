@@ -12,6 +12,7 @@ import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import com.lion.orderplatform.order.domain.order.OrderItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,7 +63,8 @@ class HandleOrderPaidCmdExeTest {
     void handlePaid_confirmsStockAndMarksPaid() {
         when(processedMessageGateway.isProcessed("m1")).thenReturn(false);
         when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
-        when(orderGateway.updateStatus(eq("O1"), eq(List.of(OrderStatus.PENDING_PAYMENT)), eq(OrderStatus.PAID)))
+        when(orderGateway.updateStatus("O1", OrderStatus.PENDING_PAYMENT, OrderStatus.PAID,
+                StatusChangeReason.PAYMENT))
                 .thenReturn(true);
 
         exe.execute(new OrderPaidMessage("m1", "O1", "P1", 1199800L));
@@ -93,7 +95,7 @@ class HandleOrderPaidCmdExeTest {
         exe.execute(new OrderPaidMessage("m1", "O1", "P1", 1199800L));
 
         verify(inventoryGateway, never()).confirm(anyString());
-        verify(orderGateway, never()).updateStatus(anyString(), any(), any());
+        verify(orderGateway, never()).updateStatus(anyString(), any(), any(), any());
         verify(processedMessageGateway).markProcessed("m1", Topics.ORDER_PAID);
     }
 

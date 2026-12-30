@@ -24,7 +24,7 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：单元测试（79 个用例，含 6 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **工程化**：单元测试（87 个用例，含 6 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -95,6 +95,7 @@ mvn -pl gateway spring-boot:run
 | `GET` | `/api/orders/{orderNo}` | 查询订单 |
 | `POST` | `/api/orders/{orderNo}/cancel` | 取消订单（释放库存） |
 | `GET` | `/api/orders?userId=&page=&size=` | 用户订单分页 |
+| `GET` | `/api/orders/{orderNo}/status-logs` | 订单状态流水（按时间正序） |
 | `POST` | `/api/inventory/reserve` | 预扣库存（order-service 内部调用） |
 | `POST` | `/api/inventory/confirm` | 确认扣减 |
 | `POST` | `/api/inventory/release` | 释放预扣 |
@@ -142,12 +143,12 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 79 个单元测试，覆盖：
+共 87 个单元测试，覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |
 | `common` | Snowflake 唯一性 / 单调递增 / 非法参数；订单状态机合法与非法迁移 |
-| `order-service` | 领域模型（Order 状态机 / Money）· 4 个 Command Executor（下单 / 取消 / 超时 / 支付成功，含幂等与补偿分支）· 3 个 Query Executor · ArchUnit 架构规则（分层依赖 + Executor 命名） |
+| `order-service` | 领域模型（Order 状态机 / Money）· 4 个 Command Executor（下单 / 取消 / 超时 / 支付成功，含幂等与补偿分支）· 3 个 Query Executor · 状态流水（Gateway 落流水 / 查询接口）· ArchUnit 架构规则（分层依赖 + Executor 命名） |
 | `inventory-service` | 预扣成功 / 库存不足 / 幂等重复预扣 / Redis 降级 / DB 更新失败回补 / 确认 / 释放 / 已确认不释放 / 部分失败补偿 |
 | `payment-service` | 支付单创建 / 回调成功发事件 / 重复回调幂等 / 失败不发事件 / 并发更新落空 |
 

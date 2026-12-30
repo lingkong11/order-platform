@@ -48,5 +48,6 @@ openspec list | openspec validate | openspec archive <change-id>
 
 | change | 状态 |
 | --- | --- |
-| `openspec/changes/add-order-status-log` | 已提案（下一步）：状态流水表 + 查询接口 |
-| `openspec/changes/archive/2026-12-30-refactor-cola-layering` | 已归档：order-service 按 COLA 风格分包 + 字符串错误码 + ArchUnit（M0） |
+| （无进行中） | 下一步从 `docs/DESIGN.md` 路线图选（M1 状态流水已归档） |
+| `openspec/changes/archive/2026-12-30-refactor-cola-layering` | 已归档（M0）：order-service COLA 分层 + 字符串错误码 + ArchUnit |
+| `openspec/changes/archive/2026-12-30-add-order-status-log` | 已归档（M1）：状态流水表 + 查询接口 |

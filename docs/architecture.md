@@ -45,6 +45,7 @@ t_payment          支付单        PK id, UK pay_no, KEY order_no
 t_outbox           本地消息表    PK id, UK message_id, KEY (status, next_retry_at)
 t_consumed_message 消费幂等表    PK message_id
 t_idempotent       幂等记录表    PK idem_key
+t_order_status_log 状态流水      PK id, KEY (order_no, created_at)
 ```
 
 金额统一使用 `BIGINT` 存「分」，避免浮点误差；主键使用 Snowflake ID（趋势递增，利于 InnoDB 顺序写入）。

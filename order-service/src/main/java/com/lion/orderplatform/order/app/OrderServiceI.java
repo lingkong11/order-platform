@@ -3,6 +3,7 @@ package com.lion.orderplatform.order.app;
 import com.lion.orderplatform.common.dto.OrderPaidMessage;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
+import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 
 import java.util.List;
 
@@ -20,6 +21,9 @@ public interface OrderServiceI {
     OrderDTO cancel(String orderNo);
 
     List<OrderDTO> listByUser(Long userId, int page, int size);
+
+    /** 查询订单的状态流水（按时间正序）。 */
+    List<OrderStatusLogDTO> listStatusLogs(String orderNo);
 
     /** 超时检查（延迟消息 / 定时任务兜底）：PENDING_PAYMENT 且已过期 -> 取消并释放库存。 */
     void handleTimeout(String orderNo);

@@ -12,11 +12,10 @@ import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 /**
  * 取消订单用例：状态机校验（聚合方法）→ CAS 推进到 CANCELLED → 释放预扣库存 → 写 Outbox。
@@ -36,11 +35,12 @@ public class CancelOrderCmdExe {
         if (order == null) {
             throw new BizException(ErrorCode.B_ORDER_NOT_FOUND);
         }
+        OrderStatus from = order.status();
         // 非法迁移（如已支付）在聚合内部被拒
         order.cancel();
 
-        boolean updated = orderGateway.updateStatus(orderNo,
-                List.of(OrderStatus.CREATED, OrderStatus.PENDING_PAYMENT), OrderStatus.CANCELLED);
+        boolean updated = orderGateway.updateStatus(orderNo, from, OrderStatus.CANCELLED,
+                StatusChangeReason.USER_CANCEL);
         if (!updated) {
             throw new BizException(ErrorCode.B_ORDER_STATUS_INVALID);
         }

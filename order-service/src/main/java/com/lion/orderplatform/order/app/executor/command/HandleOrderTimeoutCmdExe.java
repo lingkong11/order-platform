@@ -8,13 +8,12 @@ import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 /**
  * 超时关单用例（延迟消息 / 定时扫描共用，幂等）：
@@ -48,8 +47,8 @@ public class HandleOrderTimeoutCmdExe {
             return;
         }
 
-        boolean updated = orderGateway.updateStatus(orderNo,
-                List.of(OrderStatus.PENDING_PAYMENT), OrderStatus.CANCELLED);
+        boolean updated = orderGateway.updateStatus(orderNo, OrderStatus.PENDING_PAYMENT,
+                OrderStatus.CANCELLED, StatusChangeReason.TIMEOUT);
         if (updated) {
             // 释放库存；失败则抛异常回滚事务，由 MQ 重试
             inventoryGateway.release(orderNo);

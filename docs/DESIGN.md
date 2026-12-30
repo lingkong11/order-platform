@@ -22,10 +22,10 @@
 | 维度 | 已有 |
 | --- | --- |
 | 服务 | `gateway:8080` · `order-service:8081` · `inventory-service:8082` · `payment-service:8083` · `common` |
-| 数据表（8） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` |
+| 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 79 个单元测试（含 ArchUnit 架构规则） |
+| 测试 | 87 个单元测试（含 ArchUnit 架构规则） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -132,13 +132,13 @@ t_payment            支付单     PK id, UK pay_no, KEY order_no
 t_outbox             本地消息表 PK id, UK message_id, KEY(status, next_retry_at)
 t_consumed_message   消费幂等表 PK message_id
 t_idempotent         幂等记录表 PK idem_key
+t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每次状态迁移一行
 ```
 
 ### 4.2 规划新增表
 
 | 表 | 用途 | 关键字段 |
 | --- | --- | --- |
-| `t_order_status_log` | 状态变更流水，审计/排查 | `order_no, from_status, to_status, operator, reason, created_at` |
 | `t_refund` | 退款单（支持部分退款） | `refund_no, order_no, amount, status, reason` |
 | `t_stock_bucket` | 热点 SKU 库存分桶 | `sku_id, bucket_no, available_stock`，PK(sku_id, bucket_no) |
 | `t_reconcile_diff` | 对账差异 | `biz_type, biz_id, expected, actual, status` |
@@ -280,7 +280,7 @@ t_idempotent         幂等记录表 PK idem_key
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 79 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 87 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` | 同 key 并发、库存并发、支付与超时并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |

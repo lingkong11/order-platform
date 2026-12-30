@@ -9,6 +9,7 @@ import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import com.lion.orderplatform.order.domain.order.OrderItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,7 +60,8 @@ class HandleOrderTimeoutCmdExeTest {
     void handleTimeout_cancelsPendingPayment() {
         when(processedMessageGateway.isProcessed(CONSUMED_ID)).thenReturn(false);
         when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
-        when(orderGateway.updateStatus(eq("O1"), eq(List.of(OrderStatus.PENDING_PAYMENT)), eq(OrderStatus.CANCELLED)))
+        when(orderGateway.updateStatus("O1", OrderStatus.PENDING_PAYMENT, OrderStatus.CANCELLED,
+                StatusChangeReason.TIMEOUT))
                 .thenReturn(true);
 
         exe.execute("O1");
@@ -78,7 +80,7 @@ class HandleOrderTimeoutCmdExeTest {
         exe.execute("O1");
 
         verify(inventoryGateway, never()).release(anyString());
-        verify(orderGateway, never()).updateStatus(anyString(), any(), any());
+        verify(orderGateway, never()).updateStatus(anyString(), any(), any(), any());
         verify(processedMessageGateway).markProcessed(CONSUMED_ID, Topics.ORDER_TIMEOUT_CHECK);
     }
 
@@ -111,7 +113,7 @@ class HandleOrderTimeoutCmdExeTest {
     void handleTimeout_casMiss() {
         when(processedMessageGateway.isProcessed(CONSUMED_ID)).thenReturn(false);
         when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
-        when(orderGateway.updateStatus(anyString(), any(), any())).thenReturn(false);
+        when(orderGateway.updateStatus(anyString(), any(), any(), any())).thenReturn(false);
 
         exe.execute("O1");
 

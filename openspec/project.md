@@ -50,12 +50,12 @@
 6. `docs/COLA-SPEC.md` —— 实现规范：分层、CQRS 命名、错误码、测试、PR 清单
 7. `docs/architecture.md` · `docs/perf.md` —— 架构时序 / 索引与压测
 
-## 6. 在改什么（2026-12-30）
+## 6. 在改什么（2026-12-30，进行中：无；下一步见 docs/DESIGN.md 路线图）
 
 | change | 状态 | 说明 |
 | --- | --- | --- |
-| `add-order-status-log` | 已提案（下一步） | M1：状态变更流水 `t_order_status_log` + 查询接口 |
-| `archive/2026-12-30-refactor-cola-layering` | 已归档 | M0 完成：order-service 按 COLA 分层重构 + 字符串错误码 + ArchUnit（行为不变，79 测试全绿） |
+| `archive/2026-12-30-refactor-cola-layering` | 已归档 | M0：order-service 按 COLA 分层重构 + 字符串错误码 + ArchUnit（行为不变） |
+| `archive/2026-12-30-add-order-status-log` | 已归档 | M1：状态变更流水 `t_order_status_log` + `GET /api/orders/{orderNo}/status-logs`（87 测试全绿） |
 
 ## 7. SDD 工作流速查
 

@@ -3,10 +3,14 @@ package com.lion.orderplatform.order.infrastructure.persistence;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.lion.orderplatform.common.SnowflakeIdGenerator;
 import com.lion.orderplatform.common.enums.OrderStatus;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.OrderStatusLogGateway;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.OrderItem;
+import com.lion.orderplatform.order.domain.order.OrderStatusLog;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -24,6 +28,7 @@ public class OrderGatewayImpl implements OrderGateway {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderStatusLogGateway orderStatusLogGateway;
 
     @Override
     public void save(Order order) {
@@ -47,13 +52,20 @@ public class OrderGatewayImpl implements OrderGateway {
     }
 
     @Override
-    public boolean updateStatus(String orderNo, List<OrderStatus> expected, OrderStatus target) {
+    public boolean updateStatus(String orderNo, OrderStatus from, OrderStatus to, StatusChangeReason reason) {
+        LocalDateTime now = LocalDateTime.now();
         int updated = orderMapper.update(null, new LambdaUpdateWrapper<OrderDO>()
                 .eq(OrderDO::getOrderNo, orderNo)
-                .in(OrderDO::getStatus, expected.stream().map(Enum::name).toList())
-                .set(OrderDO::getStatus, target.name())
-                .set(OrderDO::getUpdatedAt, LocalDateTime.now()));
-        return updated == 1;
+                .eq(OrderDO::getStatus, from.name())
+                .set(OrderDO::getStatus, to.name())
+                .set(OrderDO::getUpdatedAt, now));
+        if (updated != 1) {
+            return false;
+        }
+        // 状态变了就一定有流水：CAS 是否成功只有这里知道，所以流水与状态在同一事务内写入
+        orderStatusLogGateway.append(new OrderStatusLog(
+                SnowflakeIdGenerator.id(), orderNo, from, to, reason, now));
+        return true;
     }
 
     @Override

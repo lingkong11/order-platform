@@ -18,6 +18,7 @@ import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.OrderItem;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.slf4j.Logger;
@@ -81,9 +82,10 @@ public class CreateOrderCmdExe {
             inventoryGateway.reserve(orderNo, items);
             reserved = true;
 
-            // 2) 状态推进：CREATED -> PENDING_PAYMENT（条件更新，CAS）
+            // 2) 状态推进：CREATED -> PENDING_PAYMENT（条件更新，CAS；成功时同事务写状态流水）
             order.markPendingPayment();
-            if (!orderGateway.updateStatus(orderNo, List.of(OrderStatus.CREATED), OrderStatus.PENDING_PAYMENT)) {
+            if (!orderGateway.updateStatus(orderNo, OrderStatus.CREATED, OrderStatus.PENDING_PAYMENT,
+                    StatusChangeReason.CREATE)) {
                 throw new BizException(ErrorCode.B_ORDER_STATUS_INVALID);
             }
 

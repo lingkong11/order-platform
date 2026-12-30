@@ -15,6 +15,7 @@ import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import com.lion.orderplatform.order.domain.order.OrderItem;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,7 +82,7 @@ class CreateOrderCmdExeTest {
     @DisplayName("成功路径 -> 保存订单、预扣库存、CAS 推进状态、写 outbox、记录幂等")
     void create_happyPath() {
         when(idempotencyGateway.find("key-1")).thenReturn(null);
-        when(orderGateway.updateStatus(anyString(), eq(List.of(OrderStatus.CREATED)), eq(OrderStatus.PENDING_PAYMENT)))
+        when(orderGateway.updateStatus(anyString(), eq(OrderStatus.CREATED), eq(OrderStatus.PENDING_PAYMENT), eq(StatusChangeReason.CREATE)))
                 .thenReturn(true);
         when(outboxService.enqueue(anyString(), any())).thenReturn("mid");
 
@@ -93,6 +94,7 @@ class CreateOrderCmdExeTest {
 
         verify(orderGateway).save(any(Order.class));
         verify(inventoryGateway).reserve(eq(dto.orderNo()), any());
+        verify(orderGateway).updateStatus(dto.orderNo(), OrderStatus.CREATED, OrderStatus.PENDING_PAYMENT, StatusChangeReason.CREATE);
         verify(outboxService).enqueue(eq(Topics.ORDER_CREATED), any(OrderCreatedEvent.class));
         verify(idempotencyGateway).record("key-1", dto.orderNo());
         verify(rocketMQTemplate).syncSendDelayTimeSeconds(eq(Topics.ORDER_TIMEOUT_CHECK), eq(dto.orderNo()), eq(1800L));
@@ -132,7 +134,7 @@ class CreateOrderCmdExeTest {
         BizException ex = assertThrows(BizException.class, () -> exe.execute(cmd(null)));
 
         assertEquals(ErrorCode.B_STOCK_INSUFFICIENT.getCode(), ex.getCode());
-        verify(orderGateway, never()).updateStatus(anyString(), any(), any());
+        verify(orderGateway, never()).updateStatus(anyString(), any(), any(), any());
         verify(outboxService, never()).enqueue(anyString(), any());
         verify(idempotencyGateway, never()).record(anyString(), anyString());
     }
@@ -141,7 +143,7 @@ class CreateOrderCmdExeTest {
     @DisplayName("幂等记录插入冲突（并发重复请求）-> 补偿释放库存")
     void create_concurrentDuplicateReleasesStock() {
         when(idempotencyGateway.find("key-1")).thenReturn(null);
-        when(orderGateway.updateStatus(anyString(), any(), any())).thenReturn(true);
+        when(orderGateway.updateStatus(anyString(), any(), any(), any())).thenReturn(true);
         when(outboxService.enqueue(anyString(), any())).thenReturn("mid");
         org.mockito.Mockito.doThrow(new DuplicateKeyException("dup"))
                 .when(idempotencyGateway).record(anyString(), anyString());
@@ -156,7 +158,7 @@ class CreateOrderCmdExeTest {
     @Test
     @DisplayName("CAS 落空（状态已变）-> 抛 B_ORDER_STATUS_INVALID 并回补库存")
     void create_casMissReleasesStock() {
-        when(orderGateway.updateStatus(anyString(), any(), any())).thenReturn(false);
+        when(orderGateway.updateStatus(anyString(), any(), any(), any())).thenReturn(false);
 
         BizException ex = assertThrows(BizException.class, () -> exe.execute(cmd(null)));
 

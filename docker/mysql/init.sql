@@ -105,6 +105,17 @@ CREATE TABLE IF NOT EXISTS t_idempotent (
   PRIMARY KEY (idem_key)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '幂等记录表';
 
+CREATE TABLE IF NOT EXISTS t_order_status_log (
+  id          BIGINT      NOT NULL,
+  order_no    VARCHAR(32) NOT NULL,
+  from_status VARCHAR(24)          COMMENT '变更前状态；首次创建时为 NULL',
+  to_status   VARCHAR(24) NOT NULL,
+  reason      VARCHAR(32) NOT NULL COMMENT 'CREATE / PAYMENT / USER_CANCEL / TIMEOUT',
+  created_at  DATETIME(3) NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_order_no_time (order_no, created_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单状态流水';
+
 -- ============================================================
 -- 演示种子数据
 -- ============================================================

@@ -11,6 +11,7 @@ import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
+import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import com.lion.orderplatform.order.domain.order.OrderItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,8 +59,8 @@ class CancelOrderCmdExeTest {
     @DisplayName("cancel: PENDING_PAYMENT 可取消 -> 释放库存 + 写 outbox")
     void cancel_releasesStockAndWritesOutbox() {
         when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
-        when(orderGateway.updateStatus(eq("O1"),
-                eq(List.of(OrderStatus.CREATED, OrderStatus.PENDING_PAYMENT)), eq(OrderStatus.CANCELLED)))
+        when(orderGateway.updateStatus("O1", OrderStatus.PENDING_PAYMENT, OrderStatus.CANCELLED,
+                StatusChangeReason.USER_CANCEL))
                 .thenReturn(true);
 
         OrderDTO dto = exe.execute(new com.lion.orderplatform.order.app.dto.CancelOrderCmd("O1"));
@@ -78,7 +79,7 @@ class CancelOrderCmdExeTest {
                 () -> exe.execute(new com.lion.orderplatform.order.app.dto.CancelOrderCmd("O1")));
 
         assertEquals(ErrorCode.B_ORDER_STATUS_INVALID.getCode(), ex.getCode());
-        verify(orderGateway, never()).updateStatus(anyString(), any(), any());
+        verify(orderGateway, never()).updateStatus(anyString(), any(), any(), any());
         verify(inventoryGateway, never()).release(anyString());
         verify(outboxService, never()).enqueue(anyString(), any());
     }
@@ -98,7 +99,7 @@ class CancelOrderCmdExeTest {
     @DisplayName("cancel: CAS 落空（并发已变更）-> B_ORDER_STATUS_INVALID，不释放库存")
     void cancel_casMiss() {
         when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
-        when(orderGateway.updateStatus(anyString(), any(), any())).thenReturn(false);
+        when(orderGateway.updateStatus(anyString(), any(), any(), any())).thenReturn(false);
 
         BizException ex = assertThrows(BizException.class,
                 () -> exe.execute(new com.lion.orderplatform.order.app.dto.CancelOrderCmd("O1")));

@@ -6,6 +6,7 @@ import com.lion.orderplatform.common.Result;
 import com.lion.orderplatform.order.app.OrderServiceI;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
+import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,6 +57,11 @@ public class OrderController {
     @PostMapping("/{orderNo}/cancel")
     public Result<OrderDTO> cancel(@PathVariable String orderNo) {
         return Result.ok(orderService.cancel(orderNo));
+    }
+
+    @GetMapping("/{orderNo}/status-logs")
+    public Result<List<OrderStatusLogDTO>> listStatusLogs(@PathVariable String orderNo) {
+        return Result.ok(orderService.listStatusLogs(orderNo));
     }
 
     @GetMapping
