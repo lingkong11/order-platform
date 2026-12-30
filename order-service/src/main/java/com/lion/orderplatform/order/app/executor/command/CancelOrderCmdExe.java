@@ -11,6 +11,7 @@ import com.lion.orderplatform.order.app.dto.OrderAssembler;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class CancelOrderCmdExe {
     private final OrderGateway orderGateway;
     private final InventoryGateway inventoryGateway;
     private final OutboxService outboxService;
+    private final UserCouponGateway userCouponGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public OrderDTO execute(CancelOrderCmd cmd) {
@@ -46,6 +48,7 @@ public class CancelOrderCmdExe {
         }
 
         inventoryGateway.release(orderNo);
+        userCouponGateway.releaseByOrderNo(orderNo); // 退券（幂等）
         outboxService.enqueue(Topics.ORDER_CANCELLED, new OrderCancelledEvent(orderNo, "USER_CANCEL"));
 
         Order reloaded = orderGateway.findByOrderNo(orderNo);

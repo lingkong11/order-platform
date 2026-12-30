@@ -9,11 +9,14 @@ public record OrderDTO(
         String orderNo,
         Long userId,
         Long totalAmount,
+        Long originalAmount,
+        Long discountAmount,
+        Long userCouponId,
         String status,
         LocalDateTime expireAt,
         LocalDateTime createdAt,
         List<OrderItemView> items
 ) {
-    public record OrderItemView(Long skuId, String skuName, Long price, Integer qty) {
+    public record OrderItemView(Long skuId, String skuName, Long price, Integer qty, Long discountAmount) {
     }
 }

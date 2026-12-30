@@ -24,7 +24,7 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：测试（188 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **工程化**：测试（209 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -91,7 +91,8 @@ mvn -pl gateway spring-boot:run
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/orders` | 创建订单（Header `Idempotency-Key` 可选，带上即幂等） |
+| `POST` | `/api/orders` | 创建订单（Header `Idempotency-Key` 可选，带上即幂等；body 可带 `userCouponId`） |
+| `POST` | `/api/orders/price-preview` | 价格试算（与下单共用 PriceCalculator：满减 + 优惠券 + 行分摊） |
 | `GET` | `/api/orders/{orderNo}` | 查询订单 |
 | `POST` | `/api/orders/{orderNo}/cancel` | 取消订单（释放库存） |
 | `GET` | `/api/orders?userId=&page=&size=` | 用户订单分页 |
@@ -147,7 +148,7 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 188 个测试（单元 + H2 并发/故障注入），覆盖：
+共 209 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |

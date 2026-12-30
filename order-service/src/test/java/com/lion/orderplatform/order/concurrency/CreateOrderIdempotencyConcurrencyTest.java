@@ -17,6 +17,8 @@ import com.lion.orderplatform.order.infrastructure.persistence.OrderItemMapper;
 import com.lion.orderplatform.order.infrastructure.persistence.OrderMapper;
 import com.lion.orderplatform.order.infrastructure.persistence.OrderStatusLogGatewayImpl;
 import com.lion.orderplatform.order.infrastructure.persistence.OrderStatusLogMapper;
+import com.lion.orderplatform.order.infrastructure.persistence.UserCouponGatewayImpl;
+import com.lion.orderplatform.order.infrastructure.persistence.UserCouponMapper;
 import com.lion.orderplatform.order.testsupport.FakeInventoryGateway;
 import com.lion.orderplatform.order.testsupport.H2Db;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
@@ -59,7 +61,7 @@ class CreateOrderIdempotencyConcurrencyTest {
     static void initDb() {
         db = H2Db.start("order_idempotency_concurrency")
                 .registerMappers(OrderMapper.class, OrderItemMapper.class, OrderStatusLogMapper.class,
-                        IdempotentMapper.class, OutboxMapper.class)
+                        IdempotentMapper.class, OutboxMapper.class, UserCouponMapper.class)
                 .runScript("h2/schema.sql");
         OrderStatusLogGatewayImpl logGateway = new OrderStatusLogGatewayImpl(db.mapper(OrderStatusLogMapper.class));
         orderGateway = new OrderGatewayImpl(db.mapper(OrderMapper.class), db.mapper(OrderItemMapper.class), logGateway);
@@ -81,7 +83,8 @@ class CreateOrderIdempotencyConcurrencyTest {
         db.exec("DELETE FROM t_outbox");
         inventoryGateway = new FakeInventoryGateway();
         exe = new CreateOrderCmdExe(orderGateway, idempotencyGateway, inventoryGateway, outboxService,
-                mock(RocketMQTemplate.class), new OrderProperties());
+                mock(RocketMQTemplate.class), new OrderProperties(),
+                new UserCouponGatewayImpl(db.mapper(UserCouponMapper.class)));
         findByIdempotencyKeyQryExe = new FindOrderByIdempotencyKeyQryExe(idempotencyGateway, orderGateway);
     }
 

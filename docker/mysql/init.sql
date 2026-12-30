@@ -8,7 +8,10 @@ CREATE TABLE IF NOT EXISTS t_order (
   id           BIGINT       NOT NULL COMMENT '主键（雪花 ID）',
   order_no     VARCHAR(32)  NOT NULL COMMENT '订单号',
   user_id      BIGINT       NOT NULL COMMENT '用户 ID',
-  total_amount BIGINT       NOT NULL COMMENT '订单总金额（分，应付金额）',
+  total_amount BIGINT       NOT NULL COMMENT '应付金额（分）= 原价 - 优惠（即支付金额）',
+  original_amount BIGINT    NOT NULL DEFAULT 0 COMMENT '原价总额（分，优惠前）',
+  discount_amount BIGINT    NOT NULL DEFAULT 0 COMMENT '总优惠金额（分）',
+  user_coupon_id  BIGINT             COMMENT '使用的用户券 ID',
   refunded_amount BIGINT    NOT NULL DEFAULT 0 COMMENT '已退款金额（分）',
   status       VARCHAR(20)  NOT NULL COMMENT 'CREATED / PENDING_PAYMENT / PAID / SHIPPED / COMPLETED / CANCELLED / REFUNDED',
   expire_at    DATETIME(3)  NOT NULL COMMENT '支付截止时间',
@@ -27,6 +30,7 @@ CREATE TABLE IF NOT EXISTS t_order_item (
   sku_name  VARCHAR(128) NOT NULL,
   price     BIGINT       NOT NULL COMMENT '单价（分）',
   qty       INT          NOT NULL,
+  discount_amount BIGINT NOT NULL DEFAULT 0 COMMENT '分摊到本行的优惠（分）',
   PRIMARY KEY (id),
   KEY idx_order_no (order_no)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单明细';
@@ -159,12 +163,49 @@ CREATE TABLE IF NOT EXISTS t_order_status_log (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单状态流水';
 
 -- ============================================================
+-- 优惠券
+-- ============================================================
+CREATE TABLE IF NOT EXISTS t_coupon (
+  coupon_id  BIGINT      NOT NULL,
+  name       VARCHAR(64) NOT NULL,
+  amount     BIGINT      NOT NULL COMMENT '面额（分）',
+  threshold  BIGINT      NOT NULL COMMENT '使用门槛（分）',
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (coupon_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '优惠券模板';
+
+CREATE TABLE IF NOT EXISTS t_user_coupon (
+  id            BIGINT      NOT NULL,
+  coupon_id     BIGINT      NOT NULL,
+  user_id       BIGINT      NOT NULL,
+  amount        BIGINT      NOT NULL COMMENT '面额（分）',
+  threshold     BIGINT      NOT NULL COMMENT '使用门槛（分）',
+  status        VARCHAR(16) NOT NULL COMMENT 'UNUSED / USED',
+  used_order_no VARCHAR(32)          COMMENT '核销订单号',
+  used_at       DATETIME(3),
+  expire_at     DATETIME(3) NOT NULL,
+  created_at    DATETIME(3) NOT NULL,
+  updated_at    DATETIME(3) NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_user_status (user_id, status),
+  KEY idx_used_order (used_order_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '用户优惠券';
+
+-- ============================================================
 -- 演示种子数据
 -- ============================================================
 INSERT IGNORE INTO t_stock (sku_id, sku_name, total_stock, available_stock, bucket_count, version, updated_at) VALUES
   (1001, 'iPhone 16 128G', 100, 100, 4, 0, NOW(3)),
   (1002, 'AirPods Pro 2', 200, 200, 0, 0, NOW(3)),
   (1003, 'MacBook Air M4', 50, 50, 0, 0, NOW(3));
+
+INSERT IGNORE INTO t_coupon (coupon_id, name, amount, threshold, created_at) VALUES
+  (2001, '满 200000 减 20000', 20000, 200000, NOW(3)),
+  (2002, '满 100000 减 10000', 10000, 100000, NOW(3));
+
+INSERT IGNORE INTO t_user_coupon (id, coupon_id, user_id, amount, threshold, status, expire_at, created_at, updated_at) VALUES
+  (9001, 2001, 1001, 20000, 200000, 'UNUSED', DATE_ADD(NOW(3), INTERVAL 30 DAY), NOW(3), NOW(3)),
+  (9002, 2002, 1001, 10000, 100000, 'UNUSED', DATE_ADD(NOW(3), INTERVAL 30 DAY), NOW(3), NOW(3));
 
 -- SKU 1001 开启 4 桶：4 × 25 = 100（enable bucket: bucket_count>0 且每桶一行）
 INSERT IGNORE INTO t_stock_bucket (sku_id, bucket_no, available_stock) VALUES

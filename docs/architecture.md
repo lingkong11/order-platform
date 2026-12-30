@@ -37,8 +37,10 @@ flowchart LR
 ## 2. 数据模型
 
 ```
-t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at), refunded_amount 累计已退
-t_order_item       订单明细      PK id, KEY order_no
+t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at), original_amount/discount_amount/user_coupon_id 价格快照, refunded_amount 累计已退
+t_order_item       订单明细      PK id, KEY order_no, discount_amount 行分摊优惠
+t_user_coupon      用户优惠券    PK id, KEY (user_id, status), KEY used_order_no（UNUSED/USED + used_order_no + expire_at）
+t_coupon           优惠券模板    PK coupon_id
 t_stock            库存          PK sku_id, bucket_count（0=单行模式，>0=分桶模式）
 t_stock_bucket     库存分桶      PK (sku_id, bucket_no), available_stock
 t_reconcile_diff   对账差异      PK id, UK (biz_type, biz_id), status OPEN/RESOLVED
@@ -170,6 +172,7 @@ sequenceDiagram
 | 伪造 / 重放 / 金额篡改回调 | HMAC-SHA256 验签（常量时间比较）+ ±300s 时间窗 + 回调金额 = 支付单金额；order 消费时再校验 = 订单应付金额 |
 | 并发超额退款 | `t_payment.refunded_amount` 条件更新（`refunded_amount + ? <= amount`）；`uk(pay_no, idem_key)` 幂等键兜底重复提交 |
 | 退款后库存 | 全额退款且未发货：`inventory.restock`（`CONFIRMED → RELEASED` 回补 DB + Redis）；部分退款不回补 |
+| 优惠券并发使用 | `t_user_coupon` 条件更新 `WHERE status='UNUSED'` 核销（`USED → UNUSED` 退券）；订单保存价格快照（原价/优惠/应付/行分摊） |
 
 ## 5. 状态机
 

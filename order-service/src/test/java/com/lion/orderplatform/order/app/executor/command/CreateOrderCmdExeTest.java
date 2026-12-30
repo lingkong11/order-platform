@@ -13,6 +13,7 @@ import com.lion.orderplatform.order.domain.gateway.IdempotencyGateway;
 import com.lion.orderplatform.order.domain.gateway.IdempotencyRecord;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
@@ -46,6 +47,8 @@ class CreateOrderCmdExeTest {
     @Mock
     private OrderGateway orderGateway;
     @Mock
+    private UserCouponGateway userCouponGateway;
+    @Mock
     private IdempotencyGateway idempotencyGateway;
     @Mock
     private InventoryGateway inventoryGateway;
@@ -61,7 +64,7 @@ class CreateOrderCmdExeTest {
         OrderProperties properties = new OrderProperties();
         properties.setExpireMinutes(30);
         exe = new CreateOrderCmdExe(orderGateway, idempotencyGateway, inventoryGateway,
-                outboxService, rocketMQTemplate, properties);
+                outboxService, rocketMQTemplate, properties, userCouponGateway);
     }
 
     private static CreateOrderCmd cmd(String key) {
@@ -89,7 +92,10 @@ class CreateOrderCmdExeTest {
         OrderDTO dto = exe.execute(cmd("key-1"));
 
         assertEquals(OrderStatus.PENDING_PAYMENT.name(), dto.status());
-        assertEquals(1199800L, dto.totalAmount());
+        // 原价 1199800 满足满减最高档（≥500000 减 50000）-> 应付 1149800（无券）
+        assertEquals(1199800L, dto.originalAmount());
+        assertEquals(50000L, dto.discountAmount());
+        assertEquals(1149800L, dto.totalAmount());
         assertTrue(dto.orderNo().startsWith("O"));
 
         verify(orderGateway).save(any(Order.class));

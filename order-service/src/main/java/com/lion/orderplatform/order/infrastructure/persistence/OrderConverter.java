@@ -23,6 +23,9 @@ public final class OrderConverter {
         entity.setOrderNo(order.orderNo());
         entity.setUserId(order.userId());
         entity.setTotalAmount(order.totalAmount().cents());
+        entity.setOriginalAmount(order.originalAmount().cents());
+        entity.setDiscountAmount(order.discountAmount().cents());
+        entity.setUserCouponId(order.userCouponId());
         entity.setStatus(order.status().name());
         entity.setRefundedAmount(order.refundedAmount());
         entity.setExpireAt(order.expireAt());
@@ -39,6 +42,7 @@ public final class OrderConverter {
         entity.setSkuName(item.skuName());
         entity.setPrice(item.price().cents());
         entity.setQty(item.qty());
+        entity.setDiscountAmount(item.discountAmount());
         return entity;
     }
 
@@ -54,7 +58,10 @@ public final class OrderConverter {
                 orderDO.getExpireAt(),
                 orderDO.getCreatedAt(),
                 items,
-                orderDO.getRefundedAmount() == null ? 0L : orderDO.getRefundedAmount());
+                orderDO.getRefundedAmount() == null ? 0L : orderDO.getRefundedAmount(),
+                Money.of(orderDO.getOriginalAmount() == null ? orderDO.getTotalAmount() : orderDO.getOriginalAmount()),
+                Money.of(orderDO.getDiscountAmount() == null ? 0L : orderDO.getDiscountAmount()),
+                orderDO.getUserCouponId());
     }
 
     /** 只带订单本身（不带明细），用于扫描类场景。 */
@@ -63,6 +70,7 @@ public final class OrderConverter {
     }
 
     public static OrderItem toItemDomain(OrderItemDO entity) {
-        return new OrderItem(entity.getSkuId(), entity.getSkuName(), Money.of(entity.getPrice()), entity.getQty());
+        return new OrderItem(entity.getSkuId(), entity.getSkuName(), Money.of(entity.getPrice()), entity.getQty(),
+                entity.getDiscountAmount() == null ? 0L : entity.getDiscountAmount());
     }
 }

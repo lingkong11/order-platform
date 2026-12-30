@@ -5,6 +5,8 @@ import com.lion.orderplatform.common.dto.OrderRefundedEvent;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewQry;
 
 import java.util.List;
 
@@ -22,6 +24,9 @@ public interface OrderServiceI {
     OrderDTO cancel(String orderNo);
 
     List<OrderDTO> listByUser(Long userId, int page, int size);
+
+    /** 价格试算（不产生写操作）。 */
+    PricePreviewDTO previewPrice(PricePreviewQry qry);
 
     /** 查询订单的状态流水（按时间正序）。 */
     List<OrderStatusLogDTO> listStatusLogs(String orderNo);

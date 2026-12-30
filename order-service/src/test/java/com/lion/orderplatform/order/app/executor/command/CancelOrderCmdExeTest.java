@@ -9,6 +9,7 @@ import com.lion.orderplatform.common.outbox.OutboxService;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
@@ -38,6 +39,8 @@ class CancelOrderCmdExeTest {
     @Mock
     private OrderGateway orderGateway;
     @Mock
+    private UserCouponGateway userCouponGateway;
+    @Mock
     private InventoryGateway inventoryGateway;
     @Mock
     private OutboxService outboxService;
@@ -46,7 +49,7 @@ class CancelOrderCmdExeTest {
 
     @BeforeEach
     void setUp() {
-        exe = new CancelOrderCmdExe(orderGateway, inventoryGateway, outboxService);
+        exe = new CancelOrderCmdExe(orderGateway, inventoryGateway, outboxService, userCouponGateway);
     }
 
     private static Order order(String orderNo, OrderStatus status) {
@@ -67,6 +70,7 @@ class CancelOrderCmdExeTest {
 
         assertEquals(OrderStatus.CANCELLED.name(), dto.status());
         verify(inventoryGateway).release("O1");
+        verify(userCouponGateway).releaseByOrderNo("O1");
         verify(outboxService).enqueue(eq(Topics.ORDER_CANCELLED), any(OrderCancelledEvent.class));
     }
 
@@ -105,6 +109,17 @@ class CancelOrderCmdExeTest {
                 () -> exe.execute(new com.lion.orderplatform.order.app.dto.CancelOrderCmd("O1")));
 
         assertEquals(ErrorCode.B_ORDER_STATUS_INVALID.getCode(), ex.getCode());
+        verify(inventoryGateway, never()).release(anyString());
+    }
+
+    @Test
+    @DisplayName("cancel: 已支付订单不可取消 -> 不退券不释放库存")
+    void cancel_paidRejected_noCouponRelease() {
+        when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PAID));
+
+        assertThrows(BizException.class, () -> exe.execute(new com.lion.orderplatform.order.app.dto.CancelOrderCmd("O1")));
+
+        verify(userCouponGateway, never()).releaseByOrderNo(anyString());
         verify(inventoryGateway, never()).release(anyString());
     }
 }

@@ -6,6 +6,7 @@ import com.lion.orderplatform.common.mq.Topics;
 import com.lion.orderplatform.common.outbox.OutboxService;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
@@ -36,6 +37,8 @@ class HandleOrderTimeoutCmdExeTest {
     @Mock
     private OrderGateway orderGateway;
     @Mock
+    private UserCouponGateway userCouponGateway;
+    @Mock
     private InventoryGateway inventoryGateway;
     @Mock
     private ProcessedMessageGateway processedMessageGateway;
@@ -46,7 +49,7 @@ class HandleOrderTimeoutCmdExeTest {
 
     @BeforeEach
     void setUp() {
-        exe = new HandleOrderTimeoutCmdExe(orderGateway, inventoryGateway, processedMessageGateway, outboxService);
+        exe = new HandleOrderTimeoutCmdExe(orderGateway, inventoryGateway, processedMessageGateway, outboxService, userCouponGateway);
     }
 
     private static Order order(String orderNo, OrderStatus status) {
@@ -67,6 +70,7 @@ class HandleOrderTimeoutCmdExeTest {
         exe.execute("O1");
 
         verify(inventoryGateway).release("O1");
+        verify(userCouponGateway).releaseByOrderNo("O1");
         verify(outboxService).enqueue(eq(Topics.ORDER_CANCELLED), any(OrderCancelledEvent.class));
         verify(processedMessageGateway).markProcessed(CONSUMED_ID, Topics.ORDER_TIMEOUT_CHECK);
     }

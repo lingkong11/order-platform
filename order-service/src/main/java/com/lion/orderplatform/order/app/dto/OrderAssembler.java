@@ -22,6 +22,9 @@ public final class OrderAssembler {
                 order.orderNo(),
                 order.userId(),
                 order.totalAmount().cents(),
+                order.originalAmount().cents(),
+                order.discountAmount().cents(),
+                order.userCouponId(),
                 order.status().name(),
                 order.expireAt(),
                 order.createdAt(),
@@ -33,6 +36,6 @@ public final class OrderAssembler {
     }
 
     private static OrderDTO.OrderItemView toItemView(OrderItem item) {
-        return new OrderDTO.OrderItemView(item.skuId(), item.skuName(), item.price().cents(), item.qty());
+        return new OrderDTO.OrderItemView(item.skuId(), item.skuName(), item.price().cents(), item.qty(), item.discountAmount());
     }
 }

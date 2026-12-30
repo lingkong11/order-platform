@@ -16,6 +16,9 @@ public class CreateOrderCmd {
     /** 幂等键（来自请求头 Idempotency-Key，不由请求体反序列化）。 */
     private String idempotencyKey;
 
+    /** 使用的用户优惠券 ID（可空） */
+    private Long userCouponId;
+
     public record OrderItemCmd(Long skuId, String skuName, Long price, Integer qty) {
     }
 }

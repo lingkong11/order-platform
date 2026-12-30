@@ -9,6 +9,8 @@ import com.lion.orderplatform.order.app.dto.GetOrderQry;
 import com.lion.orderplatform.order.app.dto.ListOrdersQry;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewQry;
 import com.lion.orderplatform.order.app.executor.command.CancelOrderCmdExe;
 import com.lion.orderplatform.order.app.executor.command.CreateOrderCmdExe;
 import com.lion.orderplatform.order.app.executor.command.HandleOrderPaidCmdExe;
@@ -18,6 +20,7 @@ import com.lion.orderplatform.order.app.executor.query.FindOrderByIdempotencyKey
 import com.lion.orderplatform.order.app.executor.query.GetOrderQryExe;
 import com.lion.orderplatform.order.app.executor.query.GetOrderStatusLogQryExe;
 import com.lion.orderplatform.order.app.executor.query.ListOrdersQryExe;
+import com.lion.orderplatform.order.app.executor.query.PricePreviewQryExe;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +41,7 @@ public class OrderServiceImpl implements OrderServiceI {
     private final GetOrderStatusLogQryExe getOrderStatusLogQryExe;
     private final GetOrderQryExe getOrderQryExe;
     private final ListOrdersQryExe listOrdersQryExe;
+    private final PricePreviewQryExe pricePreviewQryExe;
     private final FindOrderByIdempotencyKeyQryExe findOrderByIdempotencyKeyQryExe;
 
     @Override
@@ -63,6 +67,11 @@ public class OrderServiceImpl implements OrderServiceI {
     @Override
     public List<OrderDTO> listByUser(Long userId, int page, int size) {
         return listOrdersQryExe.execute(new ListOrdersQry(userId, page, size));
+    }
+
+    @Override
+    public PricePreviewDTO previewPrice(PricePreviewQry qry) {
+        return pricePreviewQryExe.execute(qry);
     }
 
     @Override

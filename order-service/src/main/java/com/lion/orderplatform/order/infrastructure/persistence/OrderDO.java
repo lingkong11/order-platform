@@ -17,8 +17,14 @@ public class OrderDO {
 
     private String orderNo;
     private Long userId;
-    /** 金额单位：分 */
+    /** 应付金额（分）= 原价 - 优惠 */
     private Long totalAmount;
+    /** 原价总额（分，优惠前） */
+    private Long originalAmount;
+    /** 总优惠金额（分） */
+    private Long discountAmount;
+    /** 使用的用户券 ID */
+    private Long userCouponId;
     /** 订单状态名，见 {@link com.lion.orderplatform.common.enums.OrderStatus} */
     private String status;
     /** 已退款金额（分） */

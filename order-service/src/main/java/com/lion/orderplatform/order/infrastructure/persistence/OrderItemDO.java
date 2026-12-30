@@ -19,4 +19,6 @@ public class OrderItemDO {
     /** 单价（分） */
     private Long price;
     private Integer qty;
+    /** 分摊到本行的优惠金额（分） */
+    private Long discountAmount;
 }

@@ -6,6 +6,7 @@ import com.lion.orderplatform.common.mq.Topics;
 import com.lion.orderplatform.common.outbox.OutboxService;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.gateway.ProcessedMessageGateway;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
@@ -29,6 +30,7 @@ public class HandleOrderTimeoutCmdExe {
     private final InventoryGateway inventoryGateway;
     private final ProcessedMessageGateway processedMessageGateway;
     private final OutboxService outboxService;
+    private final UserCouponGateway userCouponGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public void execute(String orderNo) {
@@ -52,6 +54,7 @@ public class HandleOrderTimeoutCmdExe {
         if (updated) {
             // 释放库存；失败则抛异常回滚事务，由 MQ 重试
             inventoryGateway.release(orderNo);
+            userCouponGateway.releaseByOrderNo(orderNo); // 退券（幂等）
             outboxService.enqueue(Topics.ORDER_CANCELLED, new OrderCancelledEvent(orderNo, "TIMEOUT"));
             log.info("Order {} closed by timeout, stock released", orderNo);
         }

@@ -25,7 +25,7 @@
 | 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 188 个测试（含 18 条 ArchUnit 架构规则，7 个并发/故障注入用例） |
+| 测试 | 209 个测试（含 18 条 ArchUnit 架构规则，8 个并发/故障注入用例） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -245,11 +245,11 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 `PAID → SHIPPED → COMPLETED`；发货写履约流水；「超时自动确认收货」定时任务；验证状态非法迁移被拒。
 
-### C10 价格计算与优惠（S11，规划）
+### C10 价格计算与优惠（S11）
 
 - 经典问题：**试算与结算不一致**（优惠券在结算时已失效）、**优惠叠加/互斥**、**分摊到行**（退款按分摊金额退）。
 - 设计：结算页「试算」与「提交订单」走同一 `PriceCalculator` 纯函数；提交时把 `price_snapshot`（原价/优惠/实付/分摊）写入订单；优惠券用 CAS 核销（`status: UNUSED → USED`）；金额分摊用最大余数法保证合计相等。
-- **验证**：多种优惠组合的金额用例表（纯函数单测）；并发用同一张券只成功一次。
+- **验证**：✅ 实测：`PriceCalculatorTest` 11 例（满减边界/最高档不叠加/券叠加/封底 0/分摊不变量）；`UserCouponConcurrencyTest`（H2，20 线程同券 → 恰 1 单成功、券只核销一次、取消退券可复用）。详见 `docs/cases/C10-pricing-coupon.md`、`docs/cases/C11-money-precision.md`。
 
 ### C11 金额与精度
 
@@ -280,7 +280,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 188 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 209 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
@@ -347,7 +347,7 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 | S8 消息可靠性 | ✅ | 缺顺序消息、堆积监控 |
 | S9 对账 | ✅ 定时对账 + `t_reconcile_diff`（OPEN/RESOLVED） | 自动修复差异（按 DB 刷新 Redis）暂不做 |
 | S10 状态流水 | ⬜ | `t_order_status_log` + 写入 |
-| S11 价格优惠 | ⬜ | 全部 |
+| S11 价格优惠 | ✅ PriceCalculator + 价格快照 + 券 CAS 核销/退券 + 试算 | 规则表化（运营可配）留作扩展 |
 | S12 退款 | ✅ 全额/部分 + 幂等 + 并发上限 + `ORDER_REFUNDED` | 异步渠道退款回调（mock 同步成功） |
 | S13 履约 | 🟡 状态枚举有 | 发货/收货接口 + 定时自动确认 |
 | S14 流量治理 | ⬜ | Sentinel + 缓存 + 分桶 |

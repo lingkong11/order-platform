@@ -14,10 +14,14 @@ import com.lion.orderplatform.order.config.OrderProperties;
 import com.lion.orderplatform.order.domain.gateway.IdempotencyGateway;
 import com.lion.orderplatform.order.domain.gateway.IdempotencyRecord;
 import com.lion.orderplatform.order.domain.gateway.InventoryGateway;
+import com.lion.orderplatform.order.domain.coupon.UserCoupon;
 import com.lion.orderplatform.order.domain.gateway.OrderGateway;
+import com.lion.orderplatform.order.domain.gateway.UserCouponGateway;
 import com.lion.orderplatform.order.domain.order.Money;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.OrderItem;
+import com.lion.orderplatform.order.domain.order.PriceCalculator;
+import com.lion.orderplatform.order.domain.order.Pricing;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
@@ -47,6 +51,7 @@ public class CreateOrderCmdExe {
     private final OutboxService outboxService;
     private final RocketMQTemplate rocketMQTemplate;
     private final OrderProperties orderProperties;
+    private final UserCouponGateway userCouponGateway;
 
     @Transactional(rollbackFor = Exception.class)
     public OrderDTO execute(CreateOrderCmd cmd) {
@@ -73,8 +78,19 @@ public class CreateOrderCmdExe {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expireAt = now.plusMinutes(orderProperties.getExpireMinutes());
 
-        Order order = Order.create(SnowflakeIdGenerator.id(), orderNo, cmd.getUserId(), items, now, expireAt);
+        // 优惠券校验（归属 / 未使用 / 未过期 / 门槛）→ 价格计算（纯函数，与试算共用）
+        UserCoupon coupon = resolveCoupon(cmd, items, now);
+        Pricing pricing = new PriceCalculator().calculate(items, coupon == null ? null
+                : new PriceCalculator.CouponSpec(coupon.amount(), coupon.threshold()));
+
+        Order order = Order.createWithPricing(SnowflakeIdGenerator.id(), orderNo, cmd.getUserId(), items,
+                pricing, coupon == null ? null : coupon.id(), now, expireAt);
         orderGateway.save(order);
+
+        // 券核销：CAS（并发同一张券只成功一次），失败则抛异常回滚整个事务
+        if (coupon != null && !userCouponGateway.markUsed(coupon.id(), cmd.getUserId(), orderNo)) {
+            throw new BizException(ErrorCode.B_COUPON_ALREADY_USED);
+        }
 
         boolean reserved = false;
         try {
@@ -122,6 +138,21 @@ public class CreateOrderCmdExe {
                 throw new BizException(ErrorCode.B_BAD_REQUEST, "invalid order item");
             }
         }
+    }
+
+    private UserCoupon resolveCoupon(CreateOrderCmd cmd, List<OrderItem> items, LocalDateTime now) {
+        if (cmd.getUserCouponId() == null) {
+            return null;
+        }
+        UserCoupon coupon = userCouponGateway.find(cmd.getUserCouponId());
+        if (coupon == null) {
+            throw new BizException(ErrorCode.B_COUPON_NOT_FOUND);
+        }
+        long original = items.stream().mapToLong(i -> i.subtotal().cents()).sum();
+        if (!coupon.isUsableBy(cmd.getUserId(), original, now)) {
+            throw new BizException(ErrorCode.B_COUPON_NOT_USABLE);
+        }
+        return coupon;
     }
 
     private List<OrderItem> toDomainItems(CreateOrderCmd cmd) {

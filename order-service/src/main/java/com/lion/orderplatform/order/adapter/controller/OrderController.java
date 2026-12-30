@@ -7,6 +7,8 @@ import com.lion.orderplatform.order.app.OrderServiceI;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
+import com.lion.orderplatform.order.app.dto.PricePreviewQry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +49,12 @@ public class OrderController {
             }
             throw new BizException(ErrorCode.B_IDEMPOTENT_CONFLICT);
         }
+    }
+
+    /** 价格试算（与下单共用 PriceCalculator；不创建订单、不核销券）。 */
+    @PostMapping("/price-preview")
+    public Result<PricePreviewDTO> previewPrice(@RequestBody PricePreviewQry qry) {
+        return Result.ok(orderService.previewPrice(qry));
     }
 
     @GetMapping("/{orderNo}")

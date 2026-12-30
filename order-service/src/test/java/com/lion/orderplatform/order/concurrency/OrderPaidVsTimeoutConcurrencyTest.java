@@ -71,7 +71,8 @@ class OrderPaidVsTimeoutConcurrencyTest {
         db.exec("DELETE FROM t_consumed_message");
         inventoryGateway = new FakeInventoryGateway();
         paidExe = new HandleOrderPaidCmdExe(orderGateway, inventoryGateway, processedMessageGateway, outboxService);
-        timeoutExe = new HandleOrderTimeoutCmdExe(orderGateway, inventoryGateway, processedMessageGateway, outboxService);
+        timeoutExe = new HandleOrderTimeoutCmdExe(orderGateway, inventoryGateway, processedMessageGateway, outboxService,
+                org.mockito.Mockito.mock(com.lion.orderplatform.order.domain.gateway.UserCouponGateway.class));
     }
 
     private static void seedPendingOrder(String orderNo) {
