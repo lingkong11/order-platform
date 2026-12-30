@@ -22,9 +22,16 @@ public class Order {
     private final List<OrderItem> items;
 
     private OrderStatus status;
+    /** 已退款金额（分） */
+    private long refundedAmount;
 
     public Order(Long id, String orderNo, Long userId, Money totalAmount, OrderStatus status,
                  LocalDateTime expireAt, LocalDateTime createdAt, List<OrderItem> items) {
+        this(id, orderNo, userId, totalAmount, status, expireAt, createdAt, items, 0L);
+    }
+
+    public Order(Long id, String orderNo, Long userId, Money totalAmount, OrderStatus status,
+                 LocalDateTime expireAt, LocalDateTime createdAt, List<OrderItem> items, long refundedAmount) {
         this.id = id;
         this.orderNo = orderNo;
         this.userId = userId;
@@ -33,6 +40,7 @@ public class Order {
         this.expireAt = expireAt;
         this.createdAt = createdAt;
         this.items = items == null ? List.of() : List.copyOf(items);
+        this.refundedAmount = refundedAmount;
     }
 
     /** 工厂方法：创建一笔初始状态为 CREATED 的订单，总金额由明细汇总。 */
@@ -55,6 +63,26 @@ public class Order {
 
     public void cancel() {
         transitionTo(OrderStatus.CANCELLED);
+    }
+
+    /**
+     * 应用一笔退款（仅 PAID 状态）：累计已退金额，累计等于应付金额时迁移为 REFUNDED（全额退款）。
+     * 超出应付金额抛 {@code B_REFUND_AMOUNT_EXCEEDED}。
+     */
+    public void applyRefund(long refundAmount) {
+        if (refundAmount <= 0) {
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "refund amount must be positive");
+        }
+        if (status != OrderStatus.PAID) {
+            throw new BizException(ErrorCode.B_ORDER_STATUS_INVALID, "only PAID order can be refunded");
+        }
+        if (refundedAmount + refundAmount > totalAmount.cents()) {
+            throw new BizException(ErrorCode.B_REFUND_AMOUNT_EXCEEDED);
+        }
+        refundedAmount += refundAmount;
+        if (refundedAmount == totalAmount.cents()) {
+            transitionTo(OrderStatus.REFUNDED);
+        }
     }
 
     private void transitionTo(OrderStatus target) {
@@ -94,5 +122,9 @@ public class Order {
 
     public List<OrderItem> items() {
         return items;
+    }
+
+    public long refundedAmount() {
+        return refundedAmount;
     }
 }

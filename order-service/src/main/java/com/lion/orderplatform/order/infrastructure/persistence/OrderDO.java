@@ -21,6 +21,8 @@ public class OrderDO {
     private Long totalAmount;
     /** 订单状态名，见 {@link com.lion.orderplatform.common.enums.OrderStatus} */
     private String status;
+    /** 已退款金额（分） */
+    private Long refundedAmount;
     private LocalDateTime expireAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

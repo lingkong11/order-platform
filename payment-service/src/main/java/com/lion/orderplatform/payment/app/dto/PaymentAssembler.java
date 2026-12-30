@@ -17,6 +17,7 @@ public final class PaymentAssembler {
                 payment.orderNo(),
                 payment.amount(),
                 payment.status().name(),
+                payment.refundedAmount(),
                 payment.createdAt());
     }
 

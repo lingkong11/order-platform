@@ -8,6 +8,7 @@ import com.lion.orderplatform.payment.app.dto.PaymentCallbackCmd;
 import com.lion.orderplatform.payment.app.dto.PaymentDTO;
 import com.lion.orderplatform.payment.app.executor.command.PaymentCallbackCmdExe;
 import com.lion.orderplatform.payment.infrastructure.persistence.PaymentGatewayImpl;
+import com.lion.orderplatform.payment.infrastructure.security.HmacCallbackSigner;
 import com.lion.orderplatform.payment.infrastructure.persistence.PaymentMapper;
 import com.lion.orderplatform.payment.testsupport.H2Db;
 import org.junit.jupiter.api.AfterAll;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,6 +39,7 @@ class PaymentCallbackConcurrencyTest {
     private static OutboxService outboxService;
 
     private PaymentCallbackCmdExe exe;
+    private HmacCallbackSigner signer;
 
     @BeforeAll
     static void initDb() {
@@ -56,9 +59,10 @@ class PaymentCallbackConcurrencyTest {
     void resetData() {
         db.exec("DELETE FROM t_outbox");
         db.exec("DELETE FROM t_payment");
-        db.exec("INSERT INTO t_payment (id, pay_no, order_no, amount, status, created_at, updated_at) "
-                + "VALUES (1, 'P1', 'O1', 1000, 'INIT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
-        exe = new PaymentCallbackCmdExe(paymentGateway, outboxService);
+        db.exec("INSERT INTO t_payment (id, pay_no, order_no, amount, status, refunded_amount, created_at, updated_at) "
+                + "VALUES (1, 'P1', 'O1', 1000, 'INIT', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+        signer = new HmacCallbackSigner("concurrency-test-secret", 300);
+        exe = new PaymentCallbackCmdExe(paymentGateway, outboxService, signer);
     }
 
     @Test
@@ -69,12 +73,14 @@ class PaymentCallbackConcurrencyTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(threads);
         AtomicInteger succeededResponses = new AtomicInteger();
+        long ts = System.currentTimeMillis() / 1000L;
+        String sign = signer.sign("P1", 1000L, true, ts);
 
         for (int i = 0; i < threads; i++) {
             pool.submit(() -> {
                 try {
                     start.await();
-                    PaymentDTO dto = db.inTx(() -> exe.execute(new PaymentCallbackCmd("P1", true)));
+                    PaymentDTO dto = db.inTx(() -> exe.execute(new PaymentCallbackCmd("P1", true, 1000L, ts, sign)));
                     if ("SUCCESS".equals(dto.status())) {
                         succeededResponses.incrementAndGet();
                     }
@@ -94,7 +100,7 @@ class PaymentCallbackConcurrencyTest {
         assertEquals(1, db.count("SELECT COUNT(*) FROM t_outbox WHERE topic = '" + Topics.ORDER_PAID + "'"));
         // 只有一个线程抢到 CAS（其响应为 SUCCESS）；其余要么读到 SUCCESS（幂等返回），要么落空返回 INIT
         assertTrue(succeededResponses.get() >= 1);
-        List<java.util.Map<String, Object>> outbox = db.query("SELECT payload FROM t_outbox");
+        List<Map<String, Object>> outbox = db.query("SELECT payload FROM t_outbox");
         assertTrue(String.valueOf(outbox.get(0).get("payload")).contains("\"payNo\":\"P1\""));
     }
 }

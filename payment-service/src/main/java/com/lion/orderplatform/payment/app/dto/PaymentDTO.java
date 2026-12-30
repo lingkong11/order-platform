@@ -9,6 +9,7 @@ public record PaymentDTO(
         String orderNo,
         Long amount,
         String status,
+        Long refundedAmount,
         LocalDateTime createdAt
 ) {
 }

@@ -13,6 +13,8 @@ public final class Topics {
     public static final String ORDER_PAID = "ORDER_PAID";
     /** 订单已支付确认（outbox 投递） */
     public static final String ORDER_PAID_CONFIRMED = "ORDER_PAID_CONFIRMED";
+    /** 退款成功事件（payment-service outbox 投递 -> order-service 消费） */
+    public static final String ORDER_REFUNDED = "ORDER_REFUNDED";
 
     private Topics() {
     }

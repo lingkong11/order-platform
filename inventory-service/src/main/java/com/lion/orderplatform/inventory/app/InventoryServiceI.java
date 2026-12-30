@@ -14,5 +14,8 @@ public interface InventoryServiceI {
     /** 释放预扣（取消 / 超时）：RESERVED -> RELEASED，回补 Redis 与 DB 库存，幂等。 */
     void release(String orderNo);
 
+    /** 全额退款回补：CONFIRMED -> RELEASED 并回补 Redis 与 DB 库存，幂等。 */
+    void restock(String orderNo);
+
     StockDTO getStock(Long skuId);
 }

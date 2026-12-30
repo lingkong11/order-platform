@@ -5,6 +5,7 @@ import com.lion.orderplatform.inventory.app.dto.ReserveStockCmd;
 import com.lion.orderplatform.inventory.app.dto.StockDTO;
 import com.lion.orderplatform.inventory.app.executor.command.ConfirmStockCmdExe;
 import com.lion.orderplatform.inventory.app.executor.command.ReleaseStockCmdExe;
+import com.lion.orderplatform.inventory.app.executor.command.RestockStockCmdExe;
 import com.lion.orderplatform.inventory.app.executor.command.ReserveStockCmdExe;
 import com.lion.orderplatform.inventory.app.executor.query.GetStockQryExe;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ public class InventoryServiceImpl implements InventoryServiceI {
     private final ReserveStockCmdExe reserveStockCmdExe;
     private final ConfirmStockCmdExe confirmStockCmdExe;
     private final ReleaseStockCmdExe releaseStockCmdExe;
+    private final RestockStockCmdExe restockStockCmdExe;
     private final GetStockQryExe getStockQryExe;
 
     @Override
@@ -33,6 +35,11 @@ public class InventoryServiceImpl implements InventoryServiceI {
     @Override
     public void release(String orderNo) {
         releaseStockCmdExe.execute(orderNo);
+    }
+
+    @Override
+    public void restock(String orderNo) {
+        restockStockCmdExe.execute(orderNo);
     }
 
     @Override

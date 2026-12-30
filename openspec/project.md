@@ -57,7 +57,8 @@
 | `archive/2026-12-30-refactor-cola-layering` | 已归档 | M0：order-service 按 COLA 分层重构 + 字符串错误码 + ArchUnit（行为不变） |
 | `archive/2026-12-30-add-order-status-log` | 已归档 | M1：状态变更流水 `t_order_status_log` + `GET /api/orders/{orderNo}/status-logs` |
 | `archive/2026-12-30-refactor-cola-layering-inventory-payment` | 已归档 | M0 收尾：inventory / payment 同构 COLA 分层 + ArchUnit |
-| `archive/2026-12-30-m2-consistency-hardening` | 已归档 | M2：H2 并发/故障注入测试 + Redis 异常降级（139 测试全绿，cases C1/C2/C6/C7） |
+| `archive/2026-12-30-m2-consistency-hardening` | 已归档 | M2：H2 并发/故障注入测试 + Redis 异常降级（cases C1/C2/C6/C7） |
+| `archive/2026-12-30-m3-payment-refund` | 已归档 | M3：回调验签 + 金额校验 + 退款/REFUNDED/restock（174 测试全绿，cases C5/C8） |
 
 ## 7. SDD 工作流速查
 

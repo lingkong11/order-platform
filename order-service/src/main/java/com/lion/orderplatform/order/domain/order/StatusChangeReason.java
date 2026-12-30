@@ -11,5 +11,7 @@ public enum StatusChangeReason {
     /** 用户取消 */
     USER_CANCEL,
     /** 超时关单 */
-    TIMEOUT
+    TIMEOUT,
+    /** 全额退款：PAID → REFUNDED */
+    REFUND
 }

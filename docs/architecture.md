@@ -37,11 +37,12 @@ flowchart LR
 ## 2. 数据模型
 
 ```
-t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at)
+t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at), refunded_amount 累计已退
 t_order_item       订单明细      PK id, KEY order_no
 t_stock            库存          PK sku_id
 t_stock_reservation 预扣流水     PK id, UK (order_no, sku_id), KEY status
-t_payment          支付单        PK id, UK pay_no, KEY order_no
+t_payment          支付单        PK id, UK pay_no, KEY order_no, refunded_amount 累计已退
+t_refund           退款单        PK id, UK refund_no, UK (pay_no, idem_key), KEY order_no
 t_outbox           本地消息表    PK id, UK message_id, KEY (status, next_retry_at)
 t_consumed_message 消费幂等表    PK message_id
 t_idempotent       幂等记录表    PK idem_key
@@ -132,7 +133,8 @@ sequenceDiagram
     P->>D: INSERT t_payment(INIT)
     P-->>C: {payNo}
 
-    C->>P: POST /api/payments/{payNo}/callback?success=true
+    C->>P: POST /api/payments/{payNo}/callback {amount, success, timestamp, sign}
+    P->>P: 时间窗校验 + HMAC-SHA256 验签，amount 必须等于支付单金额
     P->>D: SELECT t_payment ... （非 INIT 直接返回 → 幂等）
     P->>D: UPDATE t_payment SET status=SUCCESS WHERE status=INIT
     P->>D: INSERT t_outbox(ORDER_PAID{messageId, orderNo, payNo, amount})
@@ -161,6 +163,9 @@ sequenceDiagram
 | 延迟消息丢失 | `OrderTimeoutScanner` 每 10s 扫过期订单兜底 |
 | 支付 / 超时并发 | 状态机条件更新（CAS），只有一个分支生效 |
 | 部分预扣失败 | `InventoryService.reserve` 逐 SKU 预扣，失败时回补此前已扣的 Redis 与 DB |
+| 伪造 / 重放 / 金额篡改回调 | HMAC-SHA256 验签（常量时间比较）+ ±300s 时间窗 + 回调金额 = 支付单金额；order 消费时再校验 = 订单应付金额 |
+| 并发超额退款 | `t_payment.refunded_amount` 条件更新（`refunded_amount + ? <= amount`）；`uk(pay_no, idem_key)` 幂等键兜底重复提交 |
+| 退款后库存 | 全额退款且未发货：`inventory.restock`（`CONFIRMED → RELEASED` 回补 DB + Redis）；部分退款不回补 |
 
 ## 5. 状态机
 
@@ -172,9 +177,11 @@ stateDiagram-v2
     PENDING_PAYMENT --> PAID: 支付成功（ORDER_PAID）
     PENDING_PAYMENT --> CANCELLED: 超时 / 用户取消
     PAID --> SHIPPED
+    PAID --> REFUNDED: 全额退款（ORDER_REFUNDED）
     SHIPPED --> COMPLETED
     COMPLETED --> [*]
     CANCELLED --> [*]
+    REFUNDED --> [*]
 ```
 
 `OrderStatus#canTransitionTo` 定义合法迁移，测试覆盖「已支付不可取消」「不可跳过支付」。

@@ -25,6 +25,12 @@ public interface OrderGateway {
      */
     boolean updateStatus(String orderNo, OrderStatus from, OrderStatus to, StatusChangeReason reason);
 
+    /**
+     * 条件累计已退款金额（仅 PAID 状态且累计不超过应付金额）：
+     * {@code UPDATE t_order SET refunded_amount = refunded_amount + ? WHERE order_no=? AND status='PAID' AND refunded_amount + ? <= total_amount}。
+     */
+    boolean addRefundedAmount(String orderNo, long amount);
+
     /** 按用户分页查询（创建时间倒序），每页最多 100 条。 */
     List<Order> listByUser(Long userId, int page, int size);
 

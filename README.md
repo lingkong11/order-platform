@@ -24,7 +24,7 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：测试（139 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **工程化**：测试（174 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -99,9 +99,12 @@ mvn -pl gateway spring-boot:run
 | `POST` | `/api/inventory/reserve` | 预扣库存（order-service 内部调用） |
 | `POST` | `/api/inventory/confirm` | 确认扣减 |
 | `POST` | `/api/inventory/release` | 释放预扣 |
+| `POST` | `/api/inventory/restock` | 全额退款回补已确认的预扣 |
 | `GET` | `/api/inventory/{skuId}` | 查询库存 |
 | `POST` | `/api/payments` | 创建支付单 |
-| `POST` | `/api/payments/{payNo}/callback?success=true` | 支付回调（mock 渠道） |
+| `POST` | `/api/payments/{payNo}/callback` | 支付回调（mock 渠道，需 HMAC-SHA256 签名 + 金额 + 时间戳） |
+| `POST` | `/api/payments/{payNo}/refunds` | 退款（全额 / 部分，Header `Idempotency-Key` 可选） |
+| `GET` | `/api/payments/{payNo}/refunds` | 支付单的退款记录 |
 | `GET` | `/api/payments?orderNo=` | 查询订单的支付单 |
 
 统一响应结构：`{ "code": "0", "message": "OK", "data": ... }`（`code = "0"` 成功；错误码为字符串语义码，如 `B_ORDER_NOT_FOUND`）。
@@ -143,7 +146,7 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 139 个测试（单元 + H2 并发/故障注入），覆盖：
+共 174 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |

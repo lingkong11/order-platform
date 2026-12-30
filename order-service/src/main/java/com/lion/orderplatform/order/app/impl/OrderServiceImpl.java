@@ -1,6 +1,7 @@
 package com.lion.orderplatform.order.app.impl;
 
 import com.lion.orderplatform.common.dto.OrderPaidMessage;
+import com.lion.orderplatform.common.dto.OrderRefundedEvent;
 import com.lion.orderplatform.order.app.OrderServiceI;
 import com.lion.orderplatform.order.app.dto.CancelOrderCmd;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
@@ -11,6 +12,7 @@ import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import com.lion.orderplatform.order.app.executor.command.CancelOrderCmdExe;
 import com.lion.orderplatform.order.app.executor.command.CreateOrderCmdExe;
 import com.lion.orderplatform.order.app.executor.command.HandleOrderPaidCmdExe;
+import com.lion.orderplatform.order.app.executor.command.HandleOrderRefundedCmdExe;
 import com.lion.orderplatform.order.app.executor.command.HandleOrderTimeoutCmdExe;
 import com.lion.orderplatform.order.app.executor.query.FindOrderByIdempotencyKeyQryExe;
 import com.lion.orderplatform.order.app.executor.query.GetOrderQryExe;
@@ -32,6 +34,7 @@ public class OrderServiceImpl implements OrderServiceI {
     private final CancelOrderCmdExe cancelOrderCmdExe;
     private final HandleOrderTimeoutCmdExe handleOrderTimeoutCmdExe;
     private final HandleOrderPaidCmdExe handleOrderPaidCmdExe;
+    private final HandleOrderRefundedCmdExe handleOrderRefundedCmdExe;
     private final GetOrderStatusLogQryExe getOrderStatusLogQryExe;
     private final GetOrderQryExe getOrderQryExe;
     private final ListOrdersQryExe listOrdersQryExe;
@@ -65,6 +68,11 @@ public class OrderServiceImpl implements OrderServiceI {
     @Override
     public List<OrderStatusLogDTO> listStatusLogs(String orderNo) {
         return getOrderStatusLogQryExe.execute(orderNo);
+    }
+
+    @Override
+    public void handleRefunded(OrderRefundedEvent event) {
+        handleOrderRefundedCmdExe.execute(event);
     }
 
     @Override

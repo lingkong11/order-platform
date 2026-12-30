@@ -8,8 +8,9 @@ CREATE TABLE IF NOT EXISTS t_order (
   id           BIGINT       NOT NULL COMMENT '主键（雪花 ID）',
   order_no     VARCHAR(32)  NOT NULL COMMENT '订单号',
   user_id      BIGINT       NOT NULL COMMENT '用户 ID',
-  total_amount BIGINT       NOT NULL COMMENT '订单总金额（分）',
-  status       VARCHAR(20)  NOT NULL COMMENT 'CREATED / PENDING_PAYMENT / PAID / SHIPPED / COMPLETED / CANCELLED',
+  total_amount BIGINT       NOT NULL COMMENT '订单总金额（分，应付金额）',
+  refunded_amount BIGINT    NOT NULL DEFAULT 0 COMMENT '已退款金额（分）',
+  status       VARCHAR(20)  NOT NULL COMMENT 'CREATED / PENDING_PAYMENT / PAID / SHIPPED / COMPLETED / CANCELLED / REFUNDED',
   expire_at    DATETIME(3)  NOT NULL COMMENT '支付截止时间',
   created_at   DATETIME(3)  NOT NULL,
   updated_at   DATETIME(3)  NOT NULL,
@@ -65,12 +66,30 @@ CREATE TABLE IF NOT EXISTS t_payment (
   order_no   VARCHAR(32) NOT NULL,
   amount     BIGINT      NOT NULL COMMENT '金额（分）',
   status     VARCHAR(20) NOT NULL COMMENT 'INIT / SUCCESS / FAILED',
+  refunded_amount BIGINT NOT NULL DEFAULT 0 COMMENT '已退款金额（分）',
   created_at DATETIME(3) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_pay_no (pay_no),
   KEY idx_order_no (order_no)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '支付单';
+
+CREATE TABLE IF NOT EXISTS t_refund (
+  id         BIGINT       NOT NULL,
+  refund_no  VARCHAR(32)  NOT NULL COMMENT '退款单号',
+  pay_no     VARCHAR(32)  NOT NULL,
+  order_no   VARCHAR(32)  NOT NULL,
+  amount     BIGINT       NOT NULL COMMENT '退款金额（分）',
+  status     VARCHAR(20)  NOT NULL COMMENT 'INIT / SUCCESS / FAILED',
+  idem_key   VARCHAR(64)  NOT NULL COMMENT '幂等键（Idempotency-Key，未传时为 refund_no）',
+  reason     VARCHAR(255),
+  created_at DATETIME(3)  NOT NULL,
+  updated_at DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_refund_no (refund_no),
+  UNIQUE KEY uk_pay_idem (pay_no, idem_key),
+  KEY idx_order_no (order_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '退款单';
 
 -- ============================================================
 -- 可靠性基础设施（outbox / 消费幂等 / 幂等键）

@@ -21,4 +21,7 @@ public interface InventoryFeignClient {
 
     @PostMapping("/release")
     Result<Void> release(@RequestBody OrderNoRequest request);
+
+    @PostMapping("/restock")
+    Result<Void> restock(@RequestBody OrderNoRequest request);
 }

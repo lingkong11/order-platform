@@ -42,11 +42,27 @@ PAY_JSON=$(curl -sS -X POST "$BASE/api/payments" \
 echo "$PAY_JSON" | python3 -m json.tool
 PAY_NO=$(json_get "$PAY_JSON" "d['data']['payNo']")
 
-say "6. 支付回调（模拟渠道成功通知）"
-curl -sS -X POST "$BASE/api/payments/$PAY_NO/callback?success=true" | python3 -m json.tool
+say "6. 支付回调（模拟渠道成功通知，HMAC-SHA256 签名）"
+TS=$(date +%s)
+CALLBACK_SECRET="order-platform-demo-callback-secret"
+SIGN=$(printf '%s' "$PAY_NO|$TOTAL|true|$TS" | openssl dgst -sha256 -hmac "$CALLBACK_SECRET" | awk '{print $NF}')
+curl -sS -X POST "$BASE/api/payments/$PAY_NO/callback" \
+  -H "Content-Type: application/json" \
+  -d "{\"amount\":$TOTAL,\"success\":true,\"timestamp\":$TS,\"sign\":\"$SIGN\"}" | python3 -m json.tool
 
 say "7. 等待消息投递 / 消费（3 秒）后查询订单（应为 PAID）"
 sleep 3
 curl -sS "$BASE/api/orders/$ORDER_NO" | python3 -m json.tool
+
+say "8. 全额退款（带 Idempotency-Key）"
+curl -sS -X POST "$BASE/api/payments/$PAY_NO/refunds" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: refund-$PAY_NO" \
+  -d "{\"amount\":$TOTAL,\"reason\":\"demo refund\"}" | python3 -m json.tool
+
+say "9. 等待消息投递 / 消费（3 秒）后查询订单（应为 REFUNDED）与库存（应回补）"
+sleep 3
+curl -sS "$BASE/api/orders/$ORDER_NO" | python3 -m json.tool
+curl -sS "$BASE/api/inventory/1001" | python3 -m json.tool
 
 say "演示结束：orderNo=$ORDER_NO payNo=$PAY_NO"

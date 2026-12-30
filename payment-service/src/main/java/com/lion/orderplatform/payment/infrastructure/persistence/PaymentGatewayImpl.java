@@ -47,6 +47,17 @@ public class PaymentGatewayImpl implements PaymentGateway {
     }
 
     @Override
+    public boolean reserveRefund(String payNo, long refundAmount) {
+        int updated = paymentMapper.update(null, new LambdaUpdateWrapper<PaymentDO>()
+                .eq(PaymentDO::getPayNo, payNo)
+                .eq(PaymentDO::getStatus, PaymentStatus.SUCCESS.name())
+                .apply("refunded_amount + {0} <= amount", refundAmount)
+                .setSql("refunded_amount = refunded_amount + " + refundAmount)
+                .set(PaymentDO::getUpdatedAt, LocalDateTime.now()));
+        return updated == 1;
+    }
+
+    @Override
     public List<Payment> findByOrderNo(String orderNo) {
         return paymentMapper.selectList(new LambdaQueryWrapper<PaymentDO>()
                         .eq(PaymentDO::getOrderNo, orderNo)

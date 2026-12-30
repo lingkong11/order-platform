@@ -17,4 +17,7 @@ public interface InventoryGateway {
 
     /** 取消 / 超时后释放预扣（RESERVED → RELEASED 并回补库存）。 */
     void release(String orderNo);
+
+    /** 全额退款后回补已确认的预扣（CONFIRMED → RELEASED 并回补库存），幂等。 */
+    void restock(String orderNo);
 }

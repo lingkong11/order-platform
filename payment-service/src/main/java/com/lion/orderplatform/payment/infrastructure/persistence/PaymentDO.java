@@ -21,6 +21,8 @@ public class PaymentDO {
     private Long amount;
     /** INIT / SUCCESS / FAILED，见 {@link com.lion.orderplatform.common.enums.PaymentStatus} */
     private String status;
+    /** 已退款金额（分） */
+    private Long refundedAmount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

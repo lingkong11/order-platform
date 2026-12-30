@@ -53,6 +53,18 @@ public class InventoryGatewayImpl implements InventoryGateway {
     }
 
     @Override
+    public void restock(String orderNo) {
+        try {
+            Result<Void> result = inventoryFeignClient.restock(new OrderNoRequest(orderNo));
+            if (result == null || !result.isSuccess()) {
+                throw new SysException(ErrorCode.S_DEPENDENCY_UNAVAILABLE, "库存回补失败");
+            }
+        } catch (FeignException e) {
+            throw new SysException(ErrorCode.S_DEPENDENCY_UNAVAILABLE, "库存服务不可用", e);
+        }
+    }
+
+    @Override
     public void release(String orderNo) {
         try {
             Result<Void> result = inventoryFeignClient.release(new OrderNoRequest(orderNo));

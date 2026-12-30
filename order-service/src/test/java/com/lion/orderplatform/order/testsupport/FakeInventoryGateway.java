@@ -17,6 +17,7 @@ public class FakeInventoryGateway implements InventoryGateway {
     private final AtomicInteger reserveCalls = new AtomicInteger();
     private final AtomicInteger confirmCalls = new AtomicInteger();
     private final AtomicInteger releaseCalls = new AtomicInteger();
+    private final AtomicInteger restockCalls = new AtomicInteger();
 
     @Override
     public void reserve(String orderNo, List<OrderItem> items) {
@@ -35,6 +36,11 @@ public class FakeInventoryGateway implements InventoryGateway {
         reserved.remove(orderNo);
     }
 
+    @Override
+    public void restock(String orderNo) {
+        restockCalls.incrementAndGet();
+    }
+
     public int activeReservations() {
         return reserved.size();
     }
@@ -49,5 +55,9 @@ public class FakeInventoryGateway implements InventoryGateway {
 
     public int releaseCalls() {
         return releaseCalls.get();
+    }
+
+    public int restockCalls() {
+        return restockCalls.get();
     }
 }

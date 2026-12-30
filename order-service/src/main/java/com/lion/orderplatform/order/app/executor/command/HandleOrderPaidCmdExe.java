@@ -51,6 +51,14 @@ public class HandleOrderPaidCmdExe {
             throw new BizException(ErrorCode.B_ORDER_NOT_FOUND);
         }
 
+        if (message.amount() == null || message.amount().longValue() != order.totalAmount().cents()) {
+            // 金额不符：属于不可重试的数据错误，记录日志并确认消费（不置为已支付）
+            log.error("ORDER_PAID amount mismatch for order {}: expected {}, got {} (payNo={})",
+                    message.orderNo(), order.totalAmount().cents(), message.amount(), message.payNo());
+            processedMessageGateway.markProcessed(consumedId, Topics.ORDER_PAID);
+            return;
+        }
+
         if (order.status() == OrderStatus.PENDING_PAYMENT) {
             order.markPaid();
             boolean updated = orderGateway.updateStatus(message.orderNo(),

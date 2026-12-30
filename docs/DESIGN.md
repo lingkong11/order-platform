@@ -25,7 +25,7 @@
 | 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 139 个测试（含 18 条 ArchUnit 架构规则，5 个并发/故障注入用例） |
+| 测试 | 174 个测试（含 18 条 ArchUnit 架构规则，7 个并发/故障注入用例） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -208,8 +208,8 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 - **问题**：渠道重复回调、乱序（先成功后失败通知）、伪造回调、回调金额与订单不符；回调与超时关单并发。
 - **实现**：`t_payment` 状态 CAS（`INIT → SUCCESS`）；Outbox 发 `ORDER_PAID`；order 侧消费幂等 + `WHERE status=PENDING_PAYMENT` 的 CAS → 支付与超时只有一个生效。
-- **待补**：验签（mock 渠道签名）、金额校验（`amount == order.amount`）、回调幂等返回同一结果。
-- **验证**：重复回调 10 次只推进一次；支付与超时并发只成功一个；回调金额不符拒绝。
+- **已补（M3）**：HMAC-SHA256 验签 + ±300s 时间窗（`B_SIGNATURE_INVALID` / `B_CALLBACK_EXPIRED`）、回调金额 = 支付单金额（`B_PAYMENT_AMOUNT_MISMATCH`）、order 消费再校验金额；回调幂等返回当前状态。
+- **验证**：✅ 实测：16 线程并发回调只推进一次且仅 1 条 `ORDER_PAID`（`PaymentCallbackConcurrencyTest`）；支付与超时并发 10 轮互斥（`OrderPaidVsTimeoutConcurrencyTest`）；签名/过期/金额不符均拒绝（`HmacCallbackSignerTest`、`PaymentCallbackCmdExeTest`、`HandleOrderPaidCmdExeTest`）。详见 `docs/cases/C5-payment-callback.md`。
 
 ### C6 分布式事务
 
@@ -239,7 +239,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 - 用户取消：`PENDING_PAYMENT → CANCELLED`（CAS），`inventory.release` 幂等回补（RESERVED → RELEASED 才回补，防重复）。
 - 已支付取消 → 退款：退款单 `t_refund`（部分退款、幂等键 `refund_no`、累计退款 ≤ 实付），退款成功后发 `Refunded` 事件；是否回补库存取决于是否已发货。
-- **验证**：重复取消只回补一次；并发取消 + 支付仅一方成功；部分退款累计校验。
+- **验证**：✅ 实测：并发部分退款 20 线程 × 100 分（实付 1000）恰 10 成功、累计 1000（`RefundConcurrencyTest`）；同幂等键 16 线程仅 1 笔；订单全额退款 → REFUNDED + `restock`，部分退款保持 PAID（`HandleOrderRefundedCmdExeTest`、`RestockStockCmdExeTest`）。详见 `docs/cases/C8-cancel-refund-restock.md`。
 
 ### C9 履约（S13）
 
@@ -280,7 +280,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 139 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 174 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
@@ -341,14 +341,14 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 | S2 幂等下单 | ✅ 实现 + 并发验证 | — |
 | S3 库存防超卖 | ✅ Lua + DB 条件更新 + 并发/降级验证 | 缺热点分桶（M4） |
 | S4 超时关单 | ✅ 延迟消息 + 扫表 | 延迟消息丢失注入（扫描兜底单测已覆盖） |
-| S5 支付回调 | 🟡 幂等 + CAS | 缺验签、金额校验、并发（支付 vs 超时）测试 |
-| S6 取消回补 | ✅ | 缺重复取消/并发取消测试 |
+| S5 支付回调 | ✅ 幂等 + CAS + 验签 + 金额校验 + 并发验证 | 真实渠道证书验签留作扩展 |
+| S6 取消回补 | ✅ 取消/退款回补规则 + 幂等验证 | — |
 | S7 分布式事务 | ✅ Outbox + 补偿 + 并发/故障验证 | 见 `docs/cases/C6`（TCC/Saga 对照已补） |
 | S8 消息可靠性 | ✅ | 缺顺序消息、堆积监控 |
 | S9 对账 | ⬜ | 全部 |
 | S10 状态流水 | ⬜ | `t_order_status_log` + 写入 |
 | S11 价格优惠 | ⬜ | 全部 |
-| S12 退款 | ⬜ | 全部 |
+| S12 退款 | ✅ 全额/部分 + 幂等 + 并发上限 + `ORDER_REFUNDED` | 异步渠道退款回调（mock 同步成功） |
 | S13 履约 | 🟡 状态枚举有 | 发货/收货接口 + 定时自动确认 |
 | S14 流量治理 | ⬜ | Sentinel + 缓存 + 分桶 |
 | S15 可观测 | ⬜ | TraceId 透传、Micrometer、告警 |

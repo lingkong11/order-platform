@@ -69,6 +69,17 @@ public class OrderGatewayImpl implements OrderGateway {
     }
 
     @Override
+    public boolean addRefundedAmount(String orderNo, long amount) {
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<OrderDO>()
+                .eq(OrderDO::getOrderNo, orderNo)
+                .eq(OrderDO::getStatus, OrderStatus.PAID.name())
+                .apply("refunded_amount + {0} <= total_amount", amount)
+                .setSql("refunded_amount = refunded_amount + " + amount)
+                .set(OrderDO::getUpdatedAt, LocalDateTime.now()));
+        return updated == 1;
+    }
+
+    @Override
     public List<Order> listByUser(Long userId, int page, int size) {
         Page<OrderDO> result = orderMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<OrderDO>()

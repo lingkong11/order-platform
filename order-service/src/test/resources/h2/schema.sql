@@ -1,5 +1,5 @@
 CREATE TABLE t_order (
-  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, user_id BIGINT NOT NULL, total_amount BIGINT NOT NULL,
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, user_id BIGINT NOT NULL, total_amount BIGINT NOT NULL, refunded_amount BIGINT NOT NULL DEFAULT 0,
   status VARCHAR(24) NOT NULL, expire_at TIMESTAMP(3) NOT NULL, created_at TIMESTAMP(3) NOT NULL, updated_at TIMESTAMP(3) NOT NULL,
   PRIMARY KEY (id), CONSTRAINT uk_order_no UNIQUE (order_no)
 );

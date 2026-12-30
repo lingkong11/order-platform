@@ -78,6 +78,16 @@ public class StockReservationGatewayImpl implements StockReservationGateway {
         return updated == 1;
     }
 
+    @Override
+    public boolean restockIfConfirmed(Long reservationId) {
+        int updated = reservationMapper.update(null, new LambdaUpdateWrapper<StockReservationDO>()
+                .eq(StockReservationDO::getId, reservationId)
+                .eq(StockReservationDO::getStatus, ReservationStatus.CONFIRMED.name())
+                .set(StockReservationDO::getStatus, ReservationStatus.RELEASED.name())
+                .set(StockReservationDO::getUpdatedAt, LocalDateTime.now()));
+        return updated == 1;
+    }
+
     private static StockReservation toDomain(StockReservationDO entity) {
         return new StockReservation(
                 entity.getId(),

@@ -39,6 +39,12 @@ public class InventoryController {
         return Result.ok();
     }
 
+    @PostMapping("/restock")
+    public Result<Void> restock(@RequestBody OrderNoRequest request) {
+        inventoryService.restock(request.orderNo());
+        return Result.ok();
+    }
+
     @GetMapping("/{skuId}")
     public Result<StockDTO> getStock(@PathVariable Long skuId) {
         return Result.ok(inventoryService.getStock(skuId));

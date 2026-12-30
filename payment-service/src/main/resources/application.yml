@@ -31,3 +31,9 @@ outbox:
 logging:
   level:
     com.lion.orderplatform: info
+
+payment:
+  callback:
+    # 回调签名密钥（HMAC-SHA256）；生产环境由环境注入，勿用默认值
+    secret: order-platform-demo-callback-secret
+    window-seconds: 300

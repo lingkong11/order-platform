@@ -18,6 +18,7 @@ public final class PaymentConverter {
         entity.setOrderNo(payment.orderNo());
         entity.setAmount(payment.amount());
         entity.setStatus(payment.status().name());
+        entity.setRefundedAmount(payment.refundedAmount());
         entity.setCreatedAt(payment.createdAt());
         entity.setUpdatedAt(LocalDateTime.now());
         return entity;
@@ -30,6 +31,7 @@ public final class PaymentConverter {
                 entity.getOrderNo(),
                 entity.getAmount(),
                 PaymentStatus.valueOf(entity.getStatus()),
-                entity.getCreatedAt());
+                entity.getCreatedAt(),
+                entity.getRefundedAmount() == null ? 0L : entity.getRefundedAmount());
     }
 }

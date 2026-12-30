@@ -36,4 +36,15 @@ class OrderStatusTest {
         assertFalse(OrderStatus.CREATED.canTransitionTo(OrderStatus.PAID));
         assertFalse(OrderStatus.PENDING_PAYMENT.canTransitionTo(OrderStatus.SHIPPED));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("已支付可全额退款 -> REFUNDED；REFUNDED 为终态")
+    void refundTransitions() {
+        assertTrue(OrderStatus.PAID.canTransitionTo(OrderStatus.REFUNDED));
+        assertFalse(OrderStatus.PENDING_PAYMENT.canTransitionTo(OrderStatus.REFUNDED));
+        assertFalse(OrderStatus.SHIPPED.canTransitionTo(OrderStatus.REFUNDED));
+        for (OrderStatus target : OrderStatus.values()) {
+            assertFalse(OrderStatus.REFUNDED.canTransitionTo(target));
+        }
+    }
 }

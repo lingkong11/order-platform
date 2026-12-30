@@ -123,4 +123,18 @@ class HandleOrderPaidCmdExeTest {
         verify(processedMessageGateway).markProcessed("paid:P1", Topics.ORDER_PAID);
         verify(inventoryGateway, never()).confirm(anyString());
     }
+
+    @Test
+    @DisplayName("handlePaid: 事件金额与订单应付金额不符 -> 不置为已支付，记录日志并确认消费")
+    void handlePaid_amountMismatchRejected() {
+        when(processedMessageGateway.isProcessed("m1")).thenReturn(false);
+        when(orderGateway.findByOrderNo("O1")).thenReturn(order("O1", OrderStatus.PENDING_PAYMENT));
+
+        exe.execute(new OrderPaidMessage("m1", "O1", "P1", 1L));
+
+        verify(orderGateway, never()).updateStatus(anyString(), any(), any(), any());
+        verify(inventoryGateway, never()).confirm(anyString());
+        verify(outboxService, never()).enqueue(anyString(), any());
+        verify(processedMessageGateway).markProcessed("m1", Topics.ORDER_PAID);
+    }
 }

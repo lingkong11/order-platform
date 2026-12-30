@@ -88,4 +88,48 @@ class OrderTest {
         order.cancel();
         assertThrows(BizException.class, order::cancel);
     }
+
+    @Test
+    @DisplayName("applyRefund: 部分退款保持 PAID 并累计；累计等于应付时迁移为 REFUNDED")
+    void applyRefund_partialThenFull() {
+        Order order = Order.create(1L, "O1", 1001L,
+                List.of(new OrderItem(1L, "A", Money.of(600L), 1), new OrderItem(2L, "B", Money.of(400L), 1)),
+                LocalDateTime.now(), LocalDateTime.now().plusMinutes(30));
+        order.markPendingPayment();
+        order.markPaid();
+
+        order.applyRefund(300L);
+        assertEquals(OrderStatus.PAID, order.status());
+        assertEquals(300L, order.refundedAmount());
+
+        order.applyRefund(700L);
+        assertEquals(OrderStatus.REFUNDED, order.status());
+        assertEquals(1000L, order.refundedAmount());
+    }
+
+    @Test
+    @DisplayName("applyRefund: 超出应付金额 -> B_REFUND_AMOUNT_EXCEEDED")
+    void applyRefund_exceedsTotal() {
+        Order order = Order.create(1L, "O1", 1001L,
+                List.of(new OrderItem(1L, "A", Money.of(1000L), 1)), LocalDateTime.now(), LocalDateTime.now().plusMinutes(30));
+        order.markPendingPayment();
+        order.markPaid();
+        order.applyRefund(800L);
+
+        BizException ex = assertThrows(BizException.class, () -> order.applyRefund(300L));
+        assertEquals(ErrorCode.B_REFUND_AMOUNT_EXCEEDED.getCode(), ex.getCode());
+        assertEquals(800L, order.refundedAmount());
+    }
+
+    @Test
+    @DisplayName("applyRefund: 非 PAID 状态（如已取消）-> B_ORDER_STATUS_INVALID")
+    void applyRefund_requiresPaid() {
+        Order order = Order.create(1L, "O1", 1001L,
+                List.of(new OrderItem(1L, "A", Money.of(1000L), 1)), LocalDateTime.now(), LocalDateTime.now().plusMinutes(30));
+        order.markPendingPayment();
+        order.cancel();
+
+        BizException ex = assertThrows(BizException.class, () -> order.applyRefund(100L));
+        assertEquals(ErrorCode.B_ORDER_STATUS_INVALID.getCode(), ex.getCode());
+    }
 }

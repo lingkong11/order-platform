@@ -26,4 +26,7 @@ public interface StockReservationGateway {
 
     /** CAS：仅当记录仍为 RESERVED 时改为 RELEASED；返回是否抢到这次迁移。 */
     boolean releaseIfReserved(Long reservationId);
+
+    /** CAS：仅当记录为 CONFIRMED 时改为 RELEASED（全额退款回补）；返回是否抢到这次迁移。 */
+    boolean restockIfConfirmed(Long reservationId);
 }

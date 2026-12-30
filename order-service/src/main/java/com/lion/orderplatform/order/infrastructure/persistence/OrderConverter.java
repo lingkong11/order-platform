@@ -24,6 +24,7 @@ public final class OrderConverter {
         entity.setUserId(order.userId());
         entity.setTotalAmount(order.totalAmount().cents());
         entity.setStatus(order.status().name());
+        entity.setRefundedAmount(order.refundedAmount());
         entity.setExpireAt(order.expireAt());
         entity.setCreatedAt(order.createdAt());
         entity.setUpdatedAt(LocalDateTime.now());
@@ -52,7 +53,8 @@ public final class OrderConverter {
                 OrderStatus.valueOf(orderDO.getStatus()),
                 orderDO.getExpireAt(),
                 orderDO.getCreatedAt(),
-                items);
+                items,
+                orderDO.getRefundedAmount() == null ? 0L : orderDO.getRefundedAmount());
     }
 
     /** 只带订单本身（不带明细），用于扫描类场景。 */
