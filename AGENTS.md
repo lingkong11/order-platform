@@ -42,7 +42,8 @@ openspec list | openspec validate | openspec archive <change-id>
 - 用例 = `XxxCmdExe` / `XxxQryExe`（`app/executor/...`）；Controller ≤ 3 行；应用服务是薄壳。
 - 金额 `long` 分；状态推进走聚合方法 + SQL 条件更新（CAS）；非法迁移抛 `BizException`。
 - `@Transactional` 只在 app 层；跨服务调用经 domain 的 `*Gateway` 接口；事件走 Outbox + 消费幂等。
-- 错误码字符串语义码 `B_* / S_*`（M0 重构后生效，现为数值码，迁移中）。
+- 错误码为字符串语义码 `B_* / S_*`（`Result.code = "0"` 表示成功；错误码只增不改名）。
+- 三个服务同一分层：`adapter → app → domain ← infrastructure`，各有 `ArchitectureTest` 守护。
 
 ## 当前在改什么
 
@@ -51,3 +52,4 @@ openspec list | openspec validate | openspec archive <change-id>
 | （无进行中） | 下一步从 `docs/DESIGN.md` 路线图选（M1 状态流水已归档） |
 | `openspec/changes/archive/2026-12-30-refactor-cola-layering` | 已归档（M0）：order-service COLA 分层 + 字符串错误码 + ArchUnit |
 | `openspec/changes/archive/2026-12-30-add-order-status-log` | 已归档（M1）：状态流水表 + 查询接口 |
+| `openspec/changes/archive/2026-12-30-refactor-cola-layering-inventory-payment` | 已归档（M0 收尾）：inventory / payment COLA 分层 + ArchUnit |

@@ -55,7 +55,8 @@
 | change | 状态 | 说明 |
 | --- | --- | --- |
 | `archive/2026-12-30-refactor-cola-layering` | 已归档 | M0：order-service 按 COLA 分层重构 + 字符串错误码 + ArchUnit（行为不变） |
-| `archive/2026-12-30-add-order-status-log` | 已归档 | M1：状态变更流水 `t_order_status_log` + `GET /api/orders/{orderNo}/status-logs`（87 测试全绿） |
+| `archive/2026-12-30-add-order-status-log` | 已归档 | M1：状态变更流水 `t_order_status_log` + `GET /api/orders/{orderNo}/status-logs` |
+| `archive/2026-12-30-refactor-cola-layering-inventory-payment` | 已归档 | M0 收尾：inventory / payment 同构 COLA 分层 + ArchUnit（129 测试全绿） |
 
 ## 7. SDD 工作流速查
 

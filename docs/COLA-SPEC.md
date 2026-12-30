@@ -298,7 +298,7 @@ public enum ErrorCode {
 | 无 `OrderDomainService` / 无领域事件类 | 按 §4 补充（本阶段可只加 `Order` 聚合的 `pay()`/`cancel()` 方法） |
 | 无 `ArchUnit` | 新增 `ArchitectureTest`：依赖规则见表 §1.1，命名规则 `*CmdExe` 必须在 `..executor.command..` |
 
-**落地顺序**：① order-service 结构调整（✅ 2026-12-30 完成，见 `openspec/changes/archive/2026-12-30-refactor-cola-layering/`）→ ② inventory / payment 同样处理（⬜ 另开 change）→ ③ 加 ArchUnit 规则并修到全绿（✅ order-service 已加 `ArchitectureTest`）→ ④ 更新 README / architecture.md 的包结构说明（✅）。
+**落地顺序**：① order-service 结构调整（✅ 2026-12-30，见 `openspec/changes/archive/2026-12-30-refactor-cola-layering/`）→ ② inventory / payment 同样处理（✅ 2026-12-30，见 `openspec/changes/archive/2026-12-30-refactor-cola-layering-inventory-payment/`）→ ③ 三个服务各加 `ArchitectureTest` 并修到全绿（✅ 共 18 条规则）→ ④ 更新 README / architecture.md 的包结构说明（✅）。
 
 ---
 

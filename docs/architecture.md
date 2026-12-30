@@ -190,9 +190,9 @@ stateDiagram-v2
 | 超时关单 | 延迟消息 + 定时扫描双保险 | 消息可能丢失；扫描走索引，代价可控 |
 | 支付与订单服务解耦 | 支付成功发 `ORDER_PAID` 事件 | payment-service 不依赖 order-service 的接口，异步削峰 |
 
-## 7. 包结构（order-service，COLA 风格分层）
+## 7. 包结构（三个服务统一 COLA 风格分层）
 
-规范见 `docs/COLA-SPEC.md`；以下为 2026-12-30 M0 重构后的结构（inventory / payment 待同构）：
+规范见 `docs/COLA-SPEC.md`；2026-12-30 三个服务均已按 `adapter / app / domain / infrastructure` 重构：
 
 ```
 com.lion.orderplatform.order
@@ -206,3 +206,23 @@ com.lion.orderplatform.order
 ```
 
 依赖方向：`adapter → app → domain ← infrastructure`。`ArchitectureTest`（ArchUnit）守住该规则与 Executor 命名。
+`inventory-service`（`com.lion.orderplatform.inventory`）：
+
+```
+adapter/controller（InventoryController / GlobalExceptionHandler）
+app/            InventoryServiceI + impl · dto（ReserveStockCmd / StockDTO）· executor（ReserveStockCmdExe / ConfirmStockCmdExe / ReleaseStockCmdExe / GetStockQryExe）
+domain/         stock（Stock / StockReservation / StockDeductOutcome）· gateway（StockGateway / StockReservationGateway / StockCacheGateway）
+infrastructure/ persistence（StockDO / StockReservationDO / Mapper / GatewayImpl）· cache（RedisStockCacheGatewayImpl，Lua 预扣与回补）
+```
+
+`payment-service`（`com.lion.orderplatform.payment`）：
+
+```
+adapter/controller（PaymentController / GlobalExceptionHandler）
+app/            PaymentServiceI + impl · dto（CreatePaymentCmd / PaymentCallbackCmd / PaymentDTO / PaymentAssembler）
+                executor（CreatePaymentCmdExe / PaymentCallbackCmdExe / GetPaymentQryExe / ListPaymentsByOrderQryExe）
+domain/         payment（Payment 聚合）· gateway（PaymentGateway）
+infrastructure/ persistence（PaymentDO / PaymentMapper / PaymentConverter / PaymentGatewayImpl）· mq（OutboxRelay）
+```
+
+依赖方向：`adapter → app → domain ← infrastructure`。三个服务各有一个 `ArchitectureTest`（ArchUnit，共 18 条规则）守住分层与 Executor 命名。

@@ -25,7 +25,7 @@
 | 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 87 个单元测试（含 ArchUnit 架构规则） |
+| 测试 | 129 个单元测试（含 18 条 ArchUnit 架构规则） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -280,7 +280,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 87 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 129 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` | 同 key 并发、库存并发、支付与超时并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
