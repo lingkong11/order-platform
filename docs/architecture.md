@@ -1,0 +1,190 @@
+# 架构设计 · order-platform
+
+## 1. 系统总览
+
+```mermaid
+flowchart LR
+    Client[Client / curl] -->|HTTP :8080| GW[gateway]
+
+    GW -->|lb://order-service| OS[order-service :8081]
+    GW -->|lb://inventory-service| IS[inventory-service :8082]
+    GW -->|lb://payment-service| PS[payment-service :8083]
+
+    OS -->|OpenFeign: reserve / confirm / release| IS
+    OS -->|延迟消息 ORDER_TIMEOUT_CHECK / 消费 ORDER_PAID| MQ[(RocketMQ)]
+    OS -->|outbox relay| MQ
+    PS -->|outbox relay: ORDER_PAID| MQ
+
+    OS --> DB[(MySQL 8)]
+    IS --> DB
+    PS --> DB
+    IS --> Redis[(Redis 7)]
+
+    OS -. 注册/发现 .-> Nacos[(Nacos)]
+    IS -. 注册/发现 .-> Nacos
+    PS -. 注册/发现 .-> Nacos
+    GW -. 注册/发现 .-> Nacos
+```
+
+| 服务 | 端口 | 职责 |
+| --- | --- | --- |
+| `gateway` | 8080 | 统一入口、路由（按路径转发到服务）、注入 `X-Request-Id` 链路标识 |
+| `order-service` | 8081 | 订单创建（幂等）、状态机、超时关单、支付事件消费、Outbox 投递 |
+| `inventory-service` | 8082 | 库存预扣 / 确认 / 释放；Redis Lua 原子扣减 + DB 条件更新 |
+| `payment-service` | 8083 | 支付单、回调（mock 渠道）、通过 Outbox 发布 `ORDER_PAID` |
+| `common` | — | 公共 DTO / 枚举 / 错误码 / Snowflake / Outbox 与消费幂等基础设施 |
+
+## 2. 数据模型
+
+```
+t_order            订单主表      PK id, UK order_no, KEY (user_id, created_at DESC), KEY (status, expire_at)
+t_order_item       订单明细      PK id, KEY order_no
+t_stock            库存          PK sku_id
+t_stock_reservation 预扣流水     PK id, UK (order_no, sku_id), KEY status
+t_payment          支付单        PK id, UK pay_no, KEY order_no
+t_outbox           本地消息表    PK id, UK message_id, KEY (status, next_retry_at)
+t_consumed_message 消费幂等表    PK message_id
+t_idempotent       幂等记录表    PK idem_key
+```
+
+金额统一使用 `BIGINT` 存「分」，避免浮点误差；主键使用 Snowflake ID（趋势递增，利于 InnoDB 顺序写入）。
+
+## 3. 核心流程
+
+### 3.1 下单（幂等 + 预扣库存 + 写 Outbox）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant O as order-service
+    participant I as inventory-service
+    participant D as MySQL
+    participant M as RocketMQ
+
+    C->>O: POST /api/orders<br/>Header: Idempotency-Key
+    O->>D: SELECT t_idempotent WHERE idem_key=?
+    alt 命中且已有 resultRef
+        O-->>C: 返回已存在订单（200）
+    end
+    O->>D: INSERT t_order(CREATED) + t_order_item
+    O->>I: Feign POST /api/inventory/reserve
+    I->>I: Redis Lua 预扣 stock:{skuId}（不足则 0）
+    I->>D: UPDATE t_stock SET available_stock=available_stock-?<br/>WHERE sku_id=? AND available_stock>=?
+    I->>D: INSERT t_stock_reservation(RESERVED)  ← UK(order_no, sku_id)
+    I-->>O: Result.OK
+    O->>D: UPDATE t_order SET status=PENDING_PAYMENT WHERE status=CREATED
+    O->>D: INSERT t_outbox(ORDER_CREATED)
+    O->>D: INSERT t_idempotent(idem_key, orderNo)  ← 并发重复请求在此被唯一索引拦下
+    O-->>C: 200 {orderNo, status=PENDING_PAYMENT, expireAt}
+    Note over O,M: 事务提交后（afterCommit）
+    O->>M: syncSendDelayTimeSeconds(ORDER_TIMEOUT_CHECK, orderNo, expireMinutes*60)
+```
+
+要点：
+
+- **幂等**：`t_idempotent` 主键 + 「先查后插」；并发重复请求会在插入 `t_idempotent` 时触发唯一键冲突 → 事务回滚 → Controller 捕获 `DuplicateKeyException` 后按 key 重查并返回首个请求创建的订单。
+- **失败补偿**：预扣成功后若后续步骤失败（如幂等冲突 / DB 异常），在 catch 中调用 `inventory.release(orderNo)` 释放预扣，Redis 与 DB 的扣减都会回补。
+- **超时消息失败不影响下单**：延迟消息发送失败仅记录告警，由 `OrderTimeoutScanner` 定时扫表兜底。
+
+### 3.2 超时关单
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as RocketMQ
+    participant O as order-service
+    participant D as MySQL
+    participant I as inventory-service
+
+    M->>O: ORDER_TIMEOUT_CHECK(orderNo)（延迟消息）
+    O->>D: SELECT t_consumed_message WHERE message_id='timeout:'+orderNo
+    alt 已消费
+        O-->>M: 跳过（消费幂等）
+    end
+    O->>D: SELECT t_order WHERE order_no=?
+    alt status != PENDING_PAYMENT（已支付/已取消）
+        O->>D: INSERT t_consumed_message
+    else PENDING_PAYMENT
+        O->>D: UPDATE t_order SET status=CANCELLED WHERE status=PENDING_PAYMENT
+        O->>I: Feign release(orderNo)  → RESERVED→RELEASED，回补 Redis+DB 库存
+        O->>D: INSERT t_outbox(ORDER_CANCELLED, reason=TIMEOUT)
+        O->>D: INSERT t_consumed_message
+    end
+```
+
+兜底：`OrderTimeoutScanner` 每 10s 扫描 `status='PENDING_PAYMENT' AND expire_at < now()` 的订单（走 `idx_status_expire`），复用同一个 `handleTimeout` 幂等逻辑，因此延迟消息丢失也不会漏关单。
+
+### 3.3 支付回调（事件驱动 + 消费幂等）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client / 支付渠道
+    participant P as payment-service
+    participant D as MySQL
+    participant M as RocketMQ
+    participant O as order-service
+    participant I as inventory-service
+
+    C->>P: POST /api/payments
+    P->>D: INSERT t_payment(INIT)
+    P-->>C: {payNo}
+
+    C->>P: POST /api/payments/{payNo}/callback?success=true
+    P->>D: SELECT t_payment ... （非 INIT 直接返回 → 幂等）
+    P->>D: UPDATE t_payment SET status=SUCCESS WHERE status=INIT
+    P->>D: INSERT t_outbox(ORDER_PAID{messageId, orderNo, payNo, amount})
+    P-->>C: {status: SUCCESS}
+
+    D-->>M: OutboxRelay → syncSend
+    M->>O: ORDER_PAID 消息
+    O->>D: SELECT t_consumed_message WHERE message_id=?（重复则跳过）
+    O->>D: UPDATE t_order SET status=PAID WHERE status=PENDING_PAYMENT
+    O->>I: Feign confirm(orderNo) → RESERVED→CONFIRMED
+    O->>D: INSERT t_outbox(ORDER_PAID_CONFIRMED)
+    O->>D: INSERT t_consumed_message
+```
+
+乱序 / 竞争保护：状态推进全部用 **条件更新**（`WHERE status = 期望状态`），更新影响行数为 1 才继续；若支付与超时同时发生，只有其中一个能成功，另一个更新 0 行后跳过（不会出现「已取消又被支付成功」或重复确认库存）。
+
+## 4. 可靠性设计
+
+| 问题 | 方案 |
+| --- | --- |
+| 重复提交下单 | `Idempotency-Key` → `t_idempotent` 主键唯一约束；冲突后重查返回同一订单 |
+| 低价/超卖 | Redis Lua 原子预扣 + DB `UPDATE ... WHERE available_stock >= ?` 双保险；`t_stock_reservation` 唯一键防同单重复预扣 |
+| DB 提交成功但消息丢失 | Transactional Outbox：业务与 `t_outbox` 同事务写入，`OutboxRelay` 异步投递 |
+| 消息投递失败 | 指数退避重试（5s × 2^(n-1)），超过 `max-retry`（默认 5）标 `DEAD` 并打 ERROR 日志 |
+| 消息重复消费 | `t_consumed_message` 主键去重；业务侧再叠加状态条件更新兜底 |
+| 延迟消息丢失 | `OrderTimeoutScanner` 每 10s 扫过期订单兜底 |
+| 支付 / 超时并发 | 状态机条件更新（CAS），只有一个分支生效 |
+| 部分预扣失败 | `InventoryService.reserve` 逐 SKU 预扣，失败时回补此前已扣的 Redis 与 DB |
+
+## 5. 状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> PENDING_PAYMENT: 库存预扣成功
+    CREATED --> CANCELLED: 用户取消
+    PENDING_PAYMENT --> PAID: 支付成功（ORDER_PAID）
+    PENDING_PAYMENT --> CANCELLED: 超时 / 用户取消
+    PAID --> SHIPPED
+    SHIPPED --> COMPLETED
+    COMPLETED --> [*]
+    CANCELLED --> [*]
+```
+
+`OrderStatus#canTransitionTo` 定义合法迁移，测试覆盖「已支付不可取消」「不可跳过支付」。
+
+## 6. 设计决策（ADR 摘要）
+
+| 决策 | 选择 | 理由 |
+| --- | --- | --- |
+| 幂等去重介质 | DB 唯一索引（非 Redis SETNX） | 强一致，不存在锁过期/丢失问题；Redis 可作前置缓存但非必需 |
+| 库存扣减 | Redis Lua 预扣 + DB 条件更新 | 降低数据库行锁争用；DB 始终是最终事实来源，Redis 不可用时自动降级 |
+| 服务间同步调用 | OpenFeign（order → inventory） | 下单需要即时失败（库存不足立即返回 400）；超时释放等可异步的场景用 MQ |
+| 消息发布 | Outbox + Relay | 避免「事务提交后发消息失败」导致的状态不一致 |
+| 超时关单 | 延迟消息 + 定时扫描双保险 | 消息可能丢失；扫描走索引，代价可控 |
+| 支付与订单服务解耦 | 支付成功发 `ORDER_PAID` 事件 | payment-service 不依赖 order-service 的接口，异步削峰 |

@@ -1,0 +1,131 @@
+name: order-platform
+
+# 默认只启动基础设施（mysql / redis / nacos / rocketmq），服务在本地用 mvn spring-boot:run 启动。
+# 想全部容器化：docker compose --profile app up -d --build
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: op-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: order_platform
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: op-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: op-nacos
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.1
+    container_name: op-mq-namesrv
+    ports:
+      - "9876:9876"
+    command: sh mqnamesrv
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.1
+    container_name: op-mq-broker
+    ports:
+      - "10909:10909"
+      - "10911:10911"
+      - "10912:10912"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
+    command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/broker.conf
+    depends_on:
+      - rocketmq-namesrv
+
+  # ---- 可选：把 4 个服务也跑在容器里（--profile app） -------------
+  gateway:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: gateway
+    environment:
+      NACOS_ADDR: nacos:8848
+    ports:
+      - "8080:8080"
+    depends_on:
+      - nacos
+
+  order-service:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: order-service
+    environment:
+      MYSQL_HOST: mysql
+      NACOS_ADDR: nacos:8848
+      ROCKETMQ_NAMESRV: rocketmq-namesrv:9876
+    ports:
+      - "8081:8081"
+    depends_on:
+      - mysql
+      - nacos
+      - rocketmq-broker
+
+  inventory-service:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: inventory-service
+    environment:
+      MYSQL_HOST: mysql
+      REDIS_HOST: redis
+      NACOS_ADDR: nacos:8848
+    ports:
+      - "8082:8082"
+    depends_on:
+      - mysql
+      - redis
+      - nacos
+
+  payment-service:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: payment-service
+    environment:
+      MYSQL_HOST: mysql
+      NACOS_ADDR: nacos:8848
+      ROCKETMQ_NAMESRV: rocketmq-namesrv:9876
+    ports:
+      - "8083:8083"
+    depends_on:
+      - mysql
+      - nacos
+      - rocketmq-broker
+
+volumes:
+  mysql-data:
