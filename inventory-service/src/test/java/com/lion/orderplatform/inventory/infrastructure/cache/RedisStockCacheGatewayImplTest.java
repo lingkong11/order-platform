@@ -63,6 +63,15 @@ class RedisStockCacheGatewayImplTest {
     }
 
     @Test
+    @DisplayName("tryDeduct: Redis 异常 -> 降级 NO_KEY（不抛异常）")
+    void tryDeduct_redisDownDegradesToNoKey() {
+        when(stringRedisTemplate.execute(any(RedisScript.class), anyList(), anyString()))
+                .thenThrow(new RuntimeException("connection refused"));
+
+        assertEquals(StockDeductOutcome.NO_KEY, gateway.tryDeduct(1L, 2));
+    }
+
+    @Test
     @DisplayName("refund: Redis 异常被吞掉，不影响主流程")
     void refund_swallowsException() {
         when(stringRedisTemplate.execute(any(RedisScript.class), anyList(), anyString()))

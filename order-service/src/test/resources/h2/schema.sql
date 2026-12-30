@@ -1,0 +1,25 @@
+CREATE TABLE t_order (
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, user_id BIGINT NOT NULL, total_amount BIGINT NOT NULL,
+  status VARCHAR(24) NOT NULL, expire_at TIMESTAMP(3) NOT NULL, created_at TIMESTAMP(3) NOT NULL, updated_at TIMESTAMP(3) NOT NULL,
+  PRIMARY KEY (id), CONSTRAINT uk_order_no UNIQUE (order_no)
+);
+CREATE TABLE t_order_item (
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, sku_id BIGINT NOT NULL, sku_name VARCHAR(128) NOT NULL,
+  price BIGINT NOT NULL, qty INT NOT NULL, PRIMARY KEY (id)
+);
+CREATE TABLE t_order_status_log (
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, from_status VARCHAR(24), to_status VARCHAR(24) NOT NULL,
+  reason VARCHAR(32) NOT NULL, created_at TIMESTAMP(3) NOT NULL, PRIMARY KEY (id)
+);
+CREATE TABLE t_idempotent (
+  idem_key VARCHAR(64) NOT NULL, biz_type VARCHAR(32) NOT NULL, result_ref VARCHAR(64), created_at TIMESTAMP(3) NOT NULL,
+  PRIMARY KEY (idem_key)
+);
+CREATE TABLE t_outbox (
+  id BIGINT AUTO_INCREMENT NOT NULL, message_id VARCHAR(64) NOT NULL, topic VARCHAR(64) NOT NULL, payload CLOB NOT NULL,
+  status VARCHAR(20) NOT NULL, retry_count INT NOT NULL DEFAULT 0, next_retry_at TIMESTAMP(3) NOT NULL,
+  created_at TIMESTAMP(3) NOT NULL, updated_at TIMESTAMP(3) NOT NULL, PRIMARY KEY (id), CONSTRAINT uk_message_id UNIQUE (message_id)
+);
+CREATE TABLE t_consumed_message (
+  message_id VARCHAR(64) NOT NULL, topic VARCHAR(64) NOT NULL, consumed_at TIMESTAMP(3) NOT NULL, PRIMARY KEY (message_id)
+);

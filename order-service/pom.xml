@@ -65,6 +65,12 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- 并发/事务测试用的内存数据库（MODE=MySQL），不依赖 Docker -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- 架构守护：ArchUnit 在单测里校验分层依赖与命名规则（见 ArchitectureTest / docs/COLA-SPEC.md §1.1） -->
     <dependency>
       <groupId>com.tngtech.archunit</groupId>

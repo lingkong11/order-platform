@@ -25,7 +25,7 @@
 | 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
 | 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
 | 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 129 个单元测试（含 18 条 ArchUnit 架构规则） |
+| 测试 | 139 个测试（含 18 条 ArchUnit 架构规则，5 个并发/故障注入用例） |
 | 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
@@ -174,7 +174,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
   | DB 唯一索引 `t_idempotent` | 强一致，不依赖外部组件 | 冲突时事务回滚、需处理 `DuplicateKeyException` | ✅ 主方案 |
   | 业务唯一键（如 `order_no` 预生成） | 无需额外表 | 无法覆盖「同一请求不同请求体」的校验 | 辅助 |
 - **实现**：`Idempotency-Key` 入参 → 查 `t_idempotent`：命中且有 `resultRef` 直接返回；未命中则插入（PK 冲突 = 并发重复请求）→ Controller 捕获 `DuplicateKeyException` 后按 key 重查返回首单结果。
-- **验证**：同 key 并发 N 次只生成 1 单（并发测试待补）；不同 key 生成不同单。
+- **验证**：✅ 实测（`CreateOrderIdempotencyConcurrencyTest`，H2 + 真实事务）：同 key 32 线程并发 → 只生成 1 单、成功响应同一订单号、失败者补偿释放库存；不同 key 8 线程 → 8 单。详见 `docs/cases/C1-idempotent-order.md`。
 
 ### C2 库存扣减与防超卖
 
@@ -188,7 +188,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
   | ✅ Redis Lua 预扣 + DB 条件更新 | 双层保险：Redis 挡并发、DB 最终正确；Redis 不可用可降级 | 两套状态需对账（C12 / S9） |
   | 分布式锁（Redis lock / ZooKeeper） | 直观 | 锁粒度粗、性能差、有阻塞，不推荐做库存扣减 |
 - **实现**：`stock:{skuId}` Lua 脚本原子判断+扣减 → DB `UPDATE t_stock SET available_stock = available_stock - ? WHERE sku_id=? AND available_stock >= ?` → 插入 `t_stock_reservation(RESERVED)`；部分 SKU 失败回补已扣 Redis+DB（补偿）。`t_stock_reservation` 唯一键 `(order_no, sku_id)` 防止同单重复预扣。
-- **验证**：并发测试（库存 100，并发 1000 次 → 成功恰 100）；Redis 挂时降级 DB 仍不超卖；部分失败回补后库存恢复。
+- **验证**：✅ 实测（`ReserveStockConcurrencyTest`）：库存 10、50 线程并发 → 成功恰 10、`available_stock=0`、无负数；Redis 异常降级 `NO_KEY` 单测 + 并发测试（Redis 桩为降级态）均不超卖；部分失败回补见 `ReserveStockCmdExeTest`。详见 `docs/cases/C2-stock-oversell.md`。
 
 ### C3 热点库存分桶（规划）
 
@@ -223,7 +223,7 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
   | ✅ 本地消息表 + 补偿（Outbox） | 最终一致 | 高 | 低 | 订单/库存/支付这种「先校验、后确认」 |
 - **为什么选它**：下单是「库存预扣（可回滚）→ 订单落库（可取消）→ 支付（独立）」链路，天然适合最终一致 + 补偿；XA 在跨服务下吞吐低且需要全局锁。
 - **实现**：订单创建失败 → `inventory.release(orderNo)` 补偿；支付成功 → `ORDER_PAID` 事件驱动确认库存；所有补偿/事件都幂等。
-- **验证**：故障注入（预扣成功后让 order DB 抛异常 → 库存自动回补；模拟 MQ 不可用 → Outbox 重试后成功送达）。
+- **验证**：✅ 实测：支付 vs 超时并发 10 轮每轮只有一方生效（`OrderPaidVsTimeoutConcurrencyTest`）；MQ 不可用 → Outbox 退避重试 / 超限 DEAD / 恢复后 SENT（`OutboxRelayFailureTest`）；预扣后失败补偿（`CreateOrderCmdExeTest` + 并发测试净占用=1）。详见 `docs/cases/C6-distributed-transaction.md`。
 
 ### C7 消息可靠性
 
@@ -280,8 +280,8 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 129 个） |
-| 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` | 同 key 并发、库存并发、支付与超时并发 |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 139 个） |
+| 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
 | 故障注入 | 可配置开关 + 单测模拟 | MQ 不可用、Redis 不可用、DB 异常、消息重复/延迟 |
@@ -338,12 +338,12 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 | 场景 | 现状 | 缺口 |
 | --- | --- | --- |
 | S1 下单主链路 | ✅ | — |
-| S2 幂等下单 | ✅ 实现 | 缺并发测试（同 key 并发 50 → 1 单） |
-| S3 库存防超卖 | 🟡 Lua + DB 条件更新 | 缺热点分桶；缺「Redis 挂了降级 DB」的测试；缺并发超卖测试 |
-| S4 超时关单 | ✅ 延迟消息 + 扫表 | 缺「消息丢失」的故障注入测试 |
+| S2 幂等下单 | ✅ 实现 + 并发验证 | — |
+| S3 库存防超卖 | ✅ Lua + DB 条件更新 + 并发/降级验证 | 缺热点分桶（M4） |
+| S4 超时关单 | ✅ 延迟消息 + 扫表 | 延迟消息丢失注入（扫描兜底单测已覆盖） |
 | S5 支付回调 | 🟡 幂等 + CAS | 缺验签、金额校验、并发（支付 vs 超时）测试 |
 | S6 取消回补 | ✅ | 缺重复取消/并发取消测试 |
-| S7 分布式事务 | 🟡 Outbox + 补偿已用 | 缺方案对比文档与故障演练；缺 TCC/Saga 对照说明 |
+| S7 分布式事务 | ✅ Outbox + 补偿 + 并发/故障验证 | 见 `docs/cases/C6`（TCC/Saga 对照已补） |
 | S8 消息可靠性 | ✅ | 缺顺序消息、堆积监控 |
 | S9 对账 | ⬜ | 全部 |
 | S10 状态流水 | ⬜ | `t_order_status_log` + 写入 |

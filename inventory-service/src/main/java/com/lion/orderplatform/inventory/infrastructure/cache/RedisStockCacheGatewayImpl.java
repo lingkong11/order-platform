@@ -36,7 +36,14 @@ public class RedisStockCacheGatewayImpl implements StockCacheGateway {
 
     @Override
     public StockDeductOutcome tryDeduct(Long skuId, int qty) {
-        Long result = stringRedisTemplate.execute(DEDUCT_SCRIPT, List.of(stockKey(skuId)), String.valueOf(qty));
+        Long result;
+        try {
+            result = stringRedisTemplate.execute(DEDUCT_SCRIPT, List.of(stockKey(skuId)), String.valueOf(qty));
+        } catch (Exception e) {
+            // Redis 不可用 -> 降级为纯 DB 条件更新（DB 是最终事实来源，不超卖）
+            log.warn("Redis stock deduct failed for sku {} qty {}: {}", skuId, qty, e.getMessage());
+            return StockDeductOutcome.NO_KEY;
+        }
         if (result != null && result == 0L) {
             return StockDeductOutcome.INSUFFICIENT;
         }

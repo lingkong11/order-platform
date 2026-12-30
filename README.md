@@ -24,7 +24,7 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：单元测试（129 个用例，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **工程化**：测试（139 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -143,7 +143,7 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 129 个单元测试，覆盖：
+共 139 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |
@@ -152,7 +152,7 @@ mvn test
 | `inventory-service` | 领域（Stock 不变量 / 预扣状态）· Reserve / Confirm / Release / GetStock 执行器（幂等重复预扣 / Redis 三态与降级 / DB 条件更新失败回补 / 部分失败补偿 / 重复插入冲突）· Redis Lua 三态映射单测 · ArchUnit 规则 |
 | `payment-service` | 领域（Payment 只允许 INIT 迁移）· Create / Callback / Get / List 执行器（回调成功发事件 / 重复回调幂等 / 失败不发事件 / 并发更新落空）· Gateway 单测 · ArchUnit 规则 |
 
-> 单元测试使用 Mockito 隔离 DB / Redis / MQ；端到端链路的验证方式见 `scripts/demo.sh`。
+> 单元测试使用 Mockito 隔离 DB / Redis / MQ；并发与故障注入测试用 H2（`MODE=MySQL`）+ 真实 Mapper + 真实事务（`testsupport/H2Db`，不依赖 Docker）：同 key 并发下单、库存并发不超卖、支付 vs 超时并发、支付回调并发、Outbox 投递失败重试/死信。端到端链路的验证方式见 `scripts/demo.sh`。
 
 ## 目录结构
 
@@ -178,6 +178,7 @@ order-platform/
 - [docs/COLA-SPEC.md](docs/COLA-SPEC.md) — 实现规范（COLA 风格）：分层/包结构、CQRS、异常与错误码、命名、测试、PR 自检清单
 - [docs/architecture.md](docs/architecture.md) — 架构总览、时序图、可靠性设计、状态机、ADR
 - [docs/perf.md](docs/perf.md) — 索引设计、深分页优化、慢 SQL 排查清单、压测方法
+- [docs/cases/](docs/cases/) — 案例文档（C1 幂等下单 / C2 防超卖 / C6 分布式事务 / C7 消息可靠性 …）
 
 ## License
 

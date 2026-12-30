@@ -53,3 +53,4 @@ openspec list | openspec validate | openspec archive <change-id>
 | `openspec/changes/archive/2026-12-30-refactor-cola-layering` | 已归档（M0）：order-service COLA 分层 + 字符串错误码 + ArchUnit |
 | `openspec/changes/archive/2026-12-30-add-order-status-log` | 已归档（M1）：状态流水表 + 查询接口 |
 | `openspec/changes/archive/2026-12-30-refactor-cola-layering-inventory-payment` | 已归档（M0 收尾）：inventory / payment COLA 分层 + ArchUnit |
+| `openspec/changes/archive/2026-12-30-m2-consistency-hardening` | 已归档（M2）：H2 并发/故障注入测试 + Redis 异常降级 |

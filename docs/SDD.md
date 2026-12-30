@@ -196,4 +196,4 @@ openspec archive <change-id>  # 归档：移动目录 + 合并 delta 到 specs/
 | --- | --- | --- |
 | （无进行中） | — | 下一个从 `docs/DESIGN.md` 里程碑里选 |
 
-已归档：`archive/2026-12-30-refactor-cola-layering`（M0，纯重构 skip_specs：order-service 按 COLA 风格分包 + 字符串错误码 + ArchUnit）；`archive/2026-12-30-add-order-status-log`（M1，状态流水，delta 已合入 `specs/order/order-lifecycle`）；`archive/2026-12-30-refactor-cola-layering-inventory-payment`（M0 收尾，inventory / payment 同构分层，skip_specs）。
+已归档：`archive/2026-12-30-refactor-cola-layering`（M0，纯重构 skip_specs：order-service 按 COLA 风格分包 + 字符串错误码 + ArchUnit）；`archive/2026-12-30-add-order-status-log`（M1，状态流水，delta 已合入 `specs/order/order-lifecycle`）；`archive/2026-12-30-refactor-cola-layering-inventory-payment`（M0 收尾，inventory / payment 同构分层，skip_specs）；`archive/2026-12-30-m2-consistency-hardening`（M2，并发/故障注入测试，delta 合入 `specs/inventory/stock-reservation`）。
