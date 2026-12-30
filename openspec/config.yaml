@@ -1,0 +1,48 @@
+schema: spec-driven
+
+context: |
+  order-platform：电商订单域微服务学习项目（Java 21 · Spring Boot 3.3.5 · Spring Cloud Alibaba 2023.0.3.2 ·
+  MyBatis-Plus · MySQL 8 · Redis 7 · RocketMQ 5），5 个模块：common / gateway / order-service / inventory-service / payment-service。
+
+  核心机制（详见 openspec/specs/ 与 docs/DESIGN.md）：
+  幂等下单（Idempotency-Key + t_idempotent 唯一索引）、库存防超卖（Redis Lua 预扣 + DB 条件更新）、
+  超时关单（RocketMQ 延迟消息 + 定时扫描兜底）、Transactional Outbox + 消费幂等、
+  订单状态机（条件更新 CAS）、支付回调幂等、指数退避重试与死信标记。
+
+  文档地图：
+  - openspec/specs/            —— 系统当前行为（本目录，权威 what）
+  - openspec/changes/          —— 进行中的变更（proposal / design / tasks / spec delta）
+  - openspec/changes/archive/  —— 已归档变更（历史决策记录）
+  - docs/DESIGN.md             —— 学习蓝图：16 个场景、方案对比、里程碑（why & roadmap）
+  - docs/COLA-SPEC.md          —— 实现规范：分层 / 包结构 / CQRS / 命名 / 异常（how，写代码前必读）
+  - docs/architecture.md       —— 架构图、时序、可靠性设计、ADR
+  - docs/perf.md               —— 索引设计、深分页、压测方法
+
+  交流语言：中文。文档中文；代码注释中文；标识符英文。
+
+rules:
+  proposal:
+    - 用一句话说清本次变更的唯一意图；超过一个意图就拆成多个 change
+    - 明确列出影响的 capability（新增 / 修改）以及影响的服务模块
+    - 纯重构 / 文档 / 工具类变更不编造需求，改用 .openspec.yaml 的 skip_specs: true
+  specs:
+    - 只写可观察的行为（SHALL / MUST + GIVEN / WHEN / THEN），不写类名、表名、库名等实现细节
+    - 除正常路径外，至少覆盖一个失败 / 并发 / 边界场景
+    - 修改已有 capability 用 `## MODIFIED Requirements` 并给出完整的新版本，不要用 ADDED 掩盖修改
+  design:
+    - 给出方案对比（至少一个备选方案）与取舍理由
+    - 说明对一致性、幂等、并发与失败补偿的影响
+  tasks:
+    - 任务粒度 ≤ 半天，每条任务可独立验证
+    - 必须包含「跑测试」与「更新文档 / 归档 change」两类任务
+
+operations:
+  apply:
+    guidance:
+      - 按 tasks.md 顺序执行，完成一项勾选一项
+      - 每完成一个任务组跑一次相关模块测试（mvn -q -pl <module> -am test）
+      - 若实现中发现行为与 spec 不一致，先改 spec 再改代码
+  archive:
+    guidance:
+      - 确认全部 tasks 已勾选、测试全绿后再归档
+      - 归档后检查 openspec/specs/ 是否已同步（git diff）

@@ -164,11 +164,15 @@ order-platform/
 ├── payment-service/     支付服务
 ├── docker/              docker-compose.yml、mysql/init.sql、rocketmq/broker.conf、Dockerfile
 ├── scripts/             demo.sh、k6-order.js
-└── docs/                architecture.md（架构/时序/ADR）、perf.md（索引与压测）
+├── openspec/            SDD：specs/（系统行为契约）、changes/（进行中与归档的变更）
+└── docs/                DESIGN.md、COLA-SPEC.md、SDD.md、architecture.md、perf.md
 ```
 
 ## 文档
 
+- [AGENTS.md](AGENTS.md) — **AI 工具总入口**：先读什么、SDD 工作流、命令、约定
+- [openspec/](openspec/) — SDD 规格：`specs/` 是系统当前行为（权威），`changes/` 是进行中的变更
+- [docs/SDD.md](docs/SDD.md) — SDD 规范：为什么用 OpenSpec、目录约定、change 生命周期、写作与评审规则
 - [docs/DESIGN.md](docs/DESIGN.md) — 学习型设计蓝图：16 个场景地图、方案对比、里程碑与验收标准
 - [docs/COLA-SPEC.md](docs/COLA-SPEC.md) — 实现规范（COLA 风格）：分层/包结构、CQRS、异常与错误码、命名、测试、PR 自检清单
 - [docs/architecture.md](docs/architecture.md) — 架构总览、时序图、可靠性设计、状态机、ADR
