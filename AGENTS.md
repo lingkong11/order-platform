@@ -48,5 +48,5 @@ openspec list | openspec validate | openspec archive <change-id>
 
 | change | 状态 |
 | --- | --- |
-| `openspec/changes/refactor-cola-layering` | 进行中：order-service 按 COLA 风格分包（行为不变） |
-| `openspec/changes/add-order-status-log` | 已提案：状态流水表 + 查询接口（依赖上一个） |
+| `openspec/changes/add-order-status-log` | 已提案（下一步）：状态流水表 + 查询接口 |
+| `openspec/changes/archive/2026-12-30-refactor-cola-layering` | 已归档：order-service 按 COLA 风格分包 + 字符串错误码 + ArchUnit（M0） |

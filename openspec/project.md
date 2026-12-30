@@ -54,8 +54,8 @@
 
 | change | 状态 | 说明 |
 | --- | --- | --- |
-| `refactor-cola-layering` | 进行中 | M0：按 COLA 风格调整 `order-service` 包结构（adapter/app/domain/infrastructure），行为不变（skip_specs） |
-| `add-order-status-log` | 已提案 | M1：状态变更流水 `t_order_status_log` + 查询接口 |
+| `add-order-status-log` | 已提案（下一步） | M1：状态变更流水 `t_order_status_log` + 查询接口 |
+| `archive/2026-12-30-refactor-cola-layering` | 已归档 | M0 完成：order-service 按 COLA 分层重构 + 字符串错误码 + ArchUnit（行为不变，79 测试全绿） |
 
 ## 7. SDD 工作流速查
 

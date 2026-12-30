@@ -92,19 +92,19 @@ public class InventoryServiceImpl implements InventoryService {
                     || ReservationStatus.CONFIRMED.name().equals(existing.getStatus())) {
                 return false; // 幂等：已预扣 / 已确认
             }
-            throw new BizException(ErrorCode.RESERVATION_RELEASED);
+            throw new BizException(ErrorCode.B_RESERVATION_RELEASED);
         }
 
         StockEntity stock = stockMapper.selectById(skuId);
         if (stock == null) {
-            throw new BizException(ErrorCode.STOCK_NOT_FOUND);
+            throw new BizException(ErrorCode.B_STOCK_NOT_FOUND);
         }
 
         boolean redisDeducted = false;
         Long luaResult = stringRedisTemplate.execute(
                 DEDUCT_SCRIPT, List.of(stockKey(skuId)), String.valueOf(qty));
         if (luaResult != null && luaResult == 0L) {
-            throw new BizException(ErrorCode.STOCK_INSUFFICIENT);
+            throw new BizException(ErrorCode.B_STOCK_INSUFFICIENT);
         }
         if (luaResult != null && luaResult == 1L) {
             redisDeducted = true;
@@ -120,7 +120,7 @@ public class InventoryServiceImpl implements InventoryService {
             if (redisDeducted) {
                 refundRedis(skuId, qty);
             }
-            throw new BizException(ErrorCode.STOCK_INSUFFICIENT);
+            throw new BizException(ErrorCode.B_STOCK_INSUFFICIENT);
         }
 
         StockReservationEntity reservation = new StockReservationEntity();
@@ -138,7 +138,7 @@ public class InventoryServiceImpl implements InventoryService {
             if (redisDeducted) {
                 refundRedis(skuId, qty);
             }
-            throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT);
+            throw new BizException(ErrorCode.B_IDEMPOTENT_CONFLICT);
         }
         return true;
     }
@@ -149,7 +149,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional(rollbackFor = Exception.class)
     public void confirm(String orderNo) {
         if (orderNo == null || orderNo.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "orderNo is required");
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "orderNo is required");
         }
         int updated = reservationMapper.update(null, new LambdaUpdateWrapper<StockReservationEntity>()
                 .eq(StockReservationEntity::getOrderNo, orderNo)
@@ -161,7 +161,7 @@ public class InventoryServiceImpl implements InventoryService {
             Long total = reservationMapper.selectCount(new LambdaQueryWrapper<StockReservationEntity>()
                     .eq(StockReservationEntity::getOrderNo, orderNo));
             if (total == null || total == 0) {
-                throw new BizException(ErrorCode.RESERVATION_NOT_FOUND);
+                throw new BizException(ErrorCode.B_RESERVATION_NOT_FOUND);
             }
             // 已经 CONFIRMED（或 RELEASED）-> 幂等返回
         }
@@ -173,13 +173,13 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional(rollbackFor = Exception.class)
     public void release(String orderNo) {
         if (orderNo == null || orderNo.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "orderNo is required");
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "orderNo is required");
         }
         List<StockReservationEntity> reservations = reservationMapper.selectList(
                 new LambdaQueryWrapper<StockReservationEntity>()
                         .eq(StockReservationEntity::getOrderNo, orderNo));
         if (reservations.isEmpty()) {
-            throw new BizException(ErrorCode.RESERVATION_NOT_FOUND);
+            throw new BizException(ErrorCode.B_RESERVATION_NOT_FOUND);
         }
 
         for (StockReservationEntity reservation : reservations) {
@@ -207,7 +207,7 @@ public class InventoryServiceImpl implements InventoryService {
     public StockResponse getStock(Long skuId) {
         StockEntity stock = stockMapper.selectById(skuId);
         if (stock == null) {
-            throw new BizException(ErrorCode.STOCK_NOT_FOUND);
+            throw new BizException(ErrorCode.B_STOCK_NOT_FOUND);
         }
         return new StockResponse(stock.getSkuId(), stock.getSkuName(), stock.getTotalStock(), stock.getAvailableStock());
     }
@@ -229,11 +229,11 @@ public class InventoryServiceImpl implements InventoryService {
     private void validate(ReserveRequest request) {
         if (request == null || request.orderNo() == null || request.orderNo().isBlank()
                 || request.items() == null || request.items().isEmpty()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "orderNo and items are required");
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "orderNo and items are required");
         }
         for (ReserveRequest.ReserveItem item : request.items()) {
             if (item == null || item.skuId() == null || item.qty() == null || item.qty() <= 0) {
-                throw new BizException(ErrorCode.BAD_REQUEST, "invalid reserve item");
+                throw new BizException(ErrorCode.B_BAD_REQUEST, "invalid reserve item");
             }
         }
     }

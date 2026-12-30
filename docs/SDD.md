@@ -194,5 +194,6 @@ openspec archive <change-id>  # 归档：移动目录 + 合并 delta 到 specs/
 
 | change | 依赖 | 说明 |
 | --- | --- | --- |
-| `refactor-cola-layering` | — | 纯重构（skip_specs）：`order-service` 按 COLA 风格分包 + 字符串错误码 + ArchUnit |
-| `add-order-status-log` | `refactor-cola-layering` | 新增状态流水表与查询接口（delta 已写 `openspec/specs` 增量） |
+| `add-order-status-log` | — | 新增状态流水表与查询接口（delta 已写 `openspec/specs` 增量） |
+
+已归档：`archive/2026-12-30-refactor-cola-layering`（M0，纯重构 skip_specs：order-service 按 COLA 风格分包 + 字符串错误码 + ArchUnit）。

@@ -1,11 +1,11 @@
 package com.lion.orderplatform.common;
 
 /**
- * 业务异常，由全局异常处理器转换为 {@link Result}。
+ * 业务异常：预期内的业务拒绝（库存不足、状态非法…），由全局异常处理器转换为 {@link Result}，HTTP 400/409。
  */
 public class BizException extends RuntimeException {
 
-    private final int code;
+    private final String code;
 
     public BizException(ErrorCode errorCode) {
         this(errorCode, errorCode.getMessage());
@@ -16,7 +16,7 @@ public class BizException extends RuntimeException {
         this.code = errorCode.getCode();
     }
 
-    public int getCode() {
+    public String getCode() {
         return code;
     }
 }

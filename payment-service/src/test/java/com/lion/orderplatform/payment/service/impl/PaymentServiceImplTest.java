@@ -83,7 +83,7 @@ class PaymentServiceImplTest {
     void createPayment_invalidRequest() {
         BizException ex = assertThrows(BizException.class,
                 () -> service.createPayment(new CreatePaymentRequest(null, 100L)));
-        assertEquals(ErrorCode.BAD_REQUEST.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_BAD_REQUEST.getCode(), ex.getCode());
     }
 
     @Test
@@ -133,7 +133,7 @@ class PaymentServiceImplTest {
         when(paymentMapper.selectOne(any())).thenReturn(null);
 
         BizException ex = assertThrows(BizException.class, () -> service.callback("P404", true));
-        assertEquals(ErrorCode.PAYMENT_NOT_FOUND.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_PAYMENT_NOT_FOUND.getCode(), ex.getCode());
     }
 
     @Test

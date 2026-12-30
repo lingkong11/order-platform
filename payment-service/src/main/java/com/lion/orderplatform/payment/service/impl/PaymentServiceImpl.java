@@ -38,7 +38,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentResponse createPayment(CreatePaymentRequest request) {
         if (request == null || request.orderNo() == null || request.orderNo().isBlank()
                 || request.amount() == null || request.amount() < 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "orderNo and amount are required");
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "orderNo and amount are required");
         }
 
         PaymentEntity payment = new PaymentEntity();
@@ -59,7 +59,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentResponse callback(String payNo, boolean success) {
         PaymentEntity payment = selectByPayNo(payNo);
         if (payment == null) {
-            throw new BizException(ErrorCode.PAYMENT_NOT_FOUND);
+            throw new BizException(ErrorCode.B_PAYMENT_NOT_FOUND);
         }
         if (!PaymentStatus.INIT.name().equals(payment.getStatus())) {
             // 幂等：重复回调直接返回当前状态
@@ -89,7 +89,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentResponse getByPayNo(String payNo) {
         PaymentEntity payment = selectByPayNo(payNo);
         if (payment == null) {
-            throw new BizException(ErrorCode.PAYMENT_NOT_FOUND);
+            throw new BizException(ErrorCode.B_PAYMENT_NOT_FOUND);
         }
         return toResponse(payment);
     }
@@ -97,7 +97,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public List<PaymentResponse> listByOrderNo(String orderNo) {
         if (orderNo == null || orderNo.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "orderNo is required");
+            throw new BizException(ErrorCode.B_BAD_REQUEST, "orderNo is required");
         }
         return paymentMapper.selectList(new LambdaQueryWrapper<PaymentEntity>()
                         .eq(PaymentEntity::getOrderNo, orderNo)

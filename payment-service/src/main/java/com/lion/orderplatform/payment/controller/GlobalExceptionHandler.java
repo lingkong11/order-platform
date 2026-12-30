@@ -3,6 +3,7 @@ package com.lion.orderplatform.payment.controller;
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.common.Result;
+import com.lion.orderplatform.common.SysException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -21,14 +22,20 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Result.fail(e.getCode(), e.getMessage()));
     }
 
+    @ExceptionHandler(SysException.class)
+    public ResponseEntity<Result<Void>> handleSys(SysException e) {
+        log.error("System error: {}", e.getMessage(), e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Result.fail(e.getCode(), e.getMessage()));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Result<Void>> handleUnreadable(HttpMessageNotReadableException e) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Result.fail(ErrorCode.BAD_REQUEST));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Result.fail(ErrorCode.B_BAD_REQUEST));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Void>> handleOther(Exception e) {
         log.error("Unhandled exception", e);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Result.fail(ErrorCode.INTERNAL_ERROR));
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Result.fail(ErrorCode.S_INTERNAL_ERROR));
     }
 }

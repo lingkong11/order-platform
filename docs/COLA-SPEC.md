@@ -148,7 +148,7 @@ public class OrderController {
 
 ### 3.1 统一返回 `Result<T>`
 
-沿用现有 `common.Result<T>(int code, String message, T data)`，`code = 0` 成功。与 COLA 的对应关系：
+沿用 `common.Result<T>(String code, String message, T data)`，`code = "0"` 成功（已在 M0 完成字符串化）。与 COLA 的对应关系：
 
 | COLA | 本项目 |
 | --- | --- |
@@ -186,7 +186,7 @@ public enum ErrorCode {
 
 - 新增错误码：先查有没有可复用的，避免一词多码。
 - 错误码一经发布不删不改名（只能新增）。
-- 迁移期可保留数值 `code` 字段兼容（M0 完成时切换为字符串码，详见 §8）。
+- ✅ 已于 M0 完成：数值码 → 字符串语义码。
 
 ---
 
@@ -298,7 +298,7 @@ public enum ErrorCode {
 | 无 `OrderDomainService` / 无领域事件类 | 按 §4 补充（本阶段可只加 `Order` 聚合的 `pay()`/`cancel()` 方法） |
 | 无 `ArchUnit` | 新增 `ArchitectureTest`：依赖规则见表 §1.1，命名规则 `*CmdExe` 必须在 `..executor.command..` |
 
-**落地顺序**：① order-service 结构调整（先在一个模块上跑通）→ ② inventory / payment 同样处理 → ③ 加 ArchUnit 规则并修到全绿 → ④ 更新 README / architecture.md 的包结构说明。
+**落地顺序**：① order-service 结构调整（✅ 2026-12-30 完成，见 `openspec/changes/archive/2026-12-30-refactor-cola-layering/`）→ ② inventory / payment 同样处理（⬜ 另开 change）→ ③ 加 ArchUnit 规则并修到全绿（✅ order-service 已加 `ArchitectureTest`）→ ④ 更新 README / architecture.md 的包结构说明（✅）。
 
 ---
 
@@ -340,6 +340,6 @@ public enum ErrorCode {
 
 ### ADR-002：为什么保留 `Result<T>` 而不换成 `SingleResponse/MultiResponse`
 
-1. 现有 48+ 测试与前端/脚本都按 `{code, message, data}` 解析，改造成本高收益低；
+1. 测试与前端/脚本都按 `{code, message, data}` 解析，保留结构改造成本低；
 2. `Result<T>` 与 COLA 的 `SingleResponse` 语义一一对应（§3.1 表），不影响规范理解；
 3. 需要分页时补 `PageResult<T>` 即可。

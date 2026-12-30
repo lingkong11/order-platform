@@ -111,7 +111,7 @@ class InventoryServiceImplTest {
 
         BizException ex = assertThrows(BizException.class, () -> service.reserve(request("O1", 1L, 2)));
 
-        assertEquals(ErrorCode.STOCK_INSUFFICIENT.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_STOCK_INSUFFICIENT.getCode(), ex.getCode());
         verify(stockMapper, never()).update(isNull(), any());
         verify(reservationMapper, never()).insert(any(StockReservationEntity.class));
     }
@@ -167,7 +167,7 @@ class InventoryServiceImplTest {
                 .thenReturn(reservation("O1", 1L, 2, ReservationStatus.RELEASED.name()));
 
         BizException ex = assertThrows(BizException.class, () -> service.reserve(request("O1", 1L, 2)));
-        assertEquals(ErrorCode.RESERVATION_RELEASED.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_RESERVATION_RELEASED.getCode(), ex.getCode());
     }
 
     @Test
@@ -177,7 +177,7 @@ class InventoryServiceImplTest {
         when(stockMapper.selectById(99L)).thenReturn(null);
 
         BizException ex = assertThrows(BizException.class, () -> service.reserve(request("O1", 99L, 1)));
-        assertEquals(ErrorCode.STOCK_NOT_FOUND.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_STOCK_NOT_FOUND.getCode(), ex.getCode());
     }
 
     // ------------------------------------------------------------ confirm
@@ -211,7 +211,7 @@ class InventoryServiceImplTest {
         when(reservationMapper.selectCount(any())).thenReturn(0L);
 
         BizException ex = assertThrows(BizException.class, () -> service.confirm("O404"));
-        assertEquals(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_RESERVATION_NOT_FOUND.getCode(), ex.getCode());
     }
 
     // ------------------------------------------------------------ release
@@ -259,7 +259,7 @@ class InventoryServiceImplTest {
         when(reservationMapper.selectList(any())).thenReturn(List.of());
 
         BizException ex = assertThrows(BizException.class, () -> service.release("O404"));
-        assertEquals(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ex.getCode());
+        assertEquals(ErrorCode.B_RESERVATION_NOT_FOUND.getCode(), ex.getCode());
     }
 
     // -------------------------------------------------------------- query

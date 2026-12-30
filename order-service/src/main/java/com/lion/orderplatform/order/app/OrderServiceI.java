@@ -1,0 +1,29 @@
+package com.lion.orderplatform.order.app;
+
+import com.lion.orderplatform.common.dto.OrderPaidMessage;
+import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
+import com.lion.orderplatform.order.app.dto.OrderDTO;
+
+import java.util.List;
+
+/**
+ * 订单应用服务接口（入站适配层与 Executor 之间的门面）。
+ */
+public interface OrderServiceI {
+
+    OrderDTO createOrder(CreateOrderCmd cmd);
+
+    OrderDTO getByOrderNo(String orderNo);
+
+    OrderDTO findByIdempotentKey(String idempotencyKey);
+
+    OrderDTO cancel(String orderNo);
+
+    List<OrderDTO> listByUser(Long userId, int page, int size);
+
+    /** 超时检查（延迟消息 / 定时任务兜底）：PENDING_PAYMENT 且已过期 -> 取消并释放库存。 */
+    void handleTimeout(String orderNo);
+
+    /** 支付成功事件：PENDING_PAYMENT -> PAID，确认库存扣减并写 outbox。 */
+    void handlePaid(OrderPaidMessage message);
+}

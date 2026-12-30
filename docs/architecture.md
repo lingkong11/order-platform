@@ -188,3 +188,20 @@ stateDiagram-v2
 | 消息发布 | Outbox + Relay | 避免「事务提交后发消息失败」导致的状态不一致 |
 | 超时关单 | 延迟消息 + 定时扫描双保险 | 消息可能丢失；扫描走索引，代价可控 |
 | 支付与订单服务解耦 | 支付成功发 `ORDER_PAID` 事件 | payment-service 不依赖 order-service 的接口，异步削峰 |
+
+## 7. 包结构（order-service，COLA 风格分层）
+
+规范见 `docs/COLA-SPEC.md`；以下为 2026-12-30 M0 重构后的结构（inventory / payment 待同构）：
+
+```
+com.lion.orderplatform.order
+├── adapter/        controller（OrderController / GlobalExceptionHandler）· mq（OrderPaidConsumer / OrderTimeoutConsumer）· job（OrderTimeoutJob）
+├── app/            OrderServiceI + impl（薄壳）
+│   ├── dto/        CreateOrderCmd / CancelOrderCmd / GetOrderQry / ListOrdersQry / OrderDTO / OrderAssembler
+│   └── executor/   command：CreateOrderCmdExe / CancelOrderCmdExe / HandleOrderTimeoutCmdExe / HandleOrderPaidCmdExe
+│                   query：  GetOrderQryExe / ListOrdersQryExe / FindOrderByIdempotencyKeyQryExe / ExpiredOrdersQryExe
+├── domain/         order：Order 聚合 / OrderItem / Money；gateway：OrderGateway / InventoryGateway / IdempotencyGateway / ProcessedMessageGateway
+└── infrastructure/ persistence（OrderDO / Mapper / Converter / GatewayImpl）· client（InventoryFeignClient / InventoryGatewayImpl）· mq（OutboxRelay）
+```
+
+依赖方向：`adapter → app → domain ← infrastructure`。`ArchitectureTest`（ArchUnit）守住该规则与 Executor 命名。

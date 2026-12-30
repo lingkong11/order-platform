@@ -1,36 +1,39 @@
 package com.lion.orderplatform.common;
 
 /**
- * 业务错误码。5 位数字：1-2 位为领域（40 订单 / 42 库存 / 43 支付 / 50 系统），后 3 位为具体错误。
+ * 业务/系统错误码（COLA 风格字符串语义码）。
+ *
+ * <p>约定：{@code B_} 表示业务错误（预期内，由 {@link BizException} 抛出，HTTP 400/409）；
+ * {@code S_} 表示系统错误（非预期，由 {@link SysException} 抛出，HTTP 500）。
+ * 错误码一经发布不删除、不改名，只能新增。</p>
  */
 public enum ErrorCode {
 
-    OK(0, "OK"),
+    B_BAD_REQUEST("B_BAD_REQUEST", "请求参数不合法"),
+    B_IDEMPOTENT_CONFLICT("B_IDEMPOTENT_CONFLICT", "幂等请求冲突，请重试"),
 
-    BAD_REQUEST(40000, "Bad request"),
-    IDEMPOTENT_CONFLICT(40900, "Idempotent request conflict, please retry"),
+    B_ORDER_NOT_FOUND("B_ORDER_NOT_FOUND", "订单不存在"),
+    B_ORDER_STATUS_INVALID("B_ORDER_STATUS_INVALID", "订单状态不允许该操作"),
 
-    ORDER_NOT_FOUND(41001, "Order not found"),
-    ORDER_STATUS_INVALID(41002, "Order status does not allow this operation"),
+    B_STOCK_NOT_FOUND("B_STOCK_NOT_FOUND", "库存记录不存在"),
+    B_STOCK_INSUFFICIENT("B_STOCK_INSUFFICIENT", "库存不足"),
+    B_RESERVATION_NOT_FOUND("B_RESERVATION_NOT_FOUND", "库存预扣记录不存在"),
+    B_RESERVATION_RELEASED("B_RESERVATION_RELEASED", "库存预扣已释放"),
 
-    STOCK_NOT_FOUND(42001, "Stock not found"),
-    STOCK_INSUFFICIENT(42002, "Stock insufficient"),
-    RESERVATION_NOT_FOUND(42003, "Stock reservation not found"),
-    RESERVATION_RELEASED(42004, "Stock reservation already released"),
+    B_PAYMENT_NOT_FOUND("B_PAYMENT_NOT_FOUND", "支付单不存在"),
 
-    PAYMENT_NOT_FOUND(43001, "Payment not found"),
+    S_DEPENDENCY_UNAVAILABLE("S_DEPENDENCY_UNAVAILABLE", "下游服务不可用"),
+    S_INTERNAL_ERROR("S_INTERNAL_ERROR", "系统内部错误");
 
-    INTERNAL_ERROR(50000, "Internal error");
-
-    private final int code;
+    private final String code;
     private final String message;
 
-    ErrorCode(int code, String message) {
+    ErrorCode(String code, String message) {
         this.code = code;
         this.message = message;
     }
 
-    public int getCode() {
+    public String getCode() {
         return code;
     }
 
