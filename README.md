@@ -26,6 +26,9 @@
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
 - **工程化**：单元测试（48 个用例）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
 
+> 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
+> 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
+
 ## 架构
 
 ```mermaid
@@ -166,6 +169,7 @@ order-platform/
 
 ## 文档
 
+- [docs/DESIGN.md](docs/DESIGN.md) — 学习型设计蓝图：16 个场景地图、方案对比、里程碑与验收标准
 - [docs/architecture.md](docs/architecture.md) — 架构总览、时序图、可靠性设计、状态机、ADR
 - [docs/perf.md](docs/perf.md) — 索引设计、深分页优化、慢 SQL 排查清单、压测方法
 
