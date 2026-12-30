@@ -170,6 +170,7 @@ order-platform/
 ## 文档
 
 - [docs/DESIGN.md](docs/DESIGN.md) — 学习型设计蓝图：16 个场景地图、方案对比、里程碑与验收标准
+- [docs/COLA-SPEC.md](docs/COLA-SPEC.md) — 实现规范（COLA 风格）：分层/包结构、CQRS、异常与错误码、命名、测试、PR 自检清单
 - [docs/architecture.md](docs/architecture.md) — 架构总览、时序图、可靠性设计、状态机、ADR
 - [docs/perf.md](docs/perf.md) — 索引设计、深分页优化、慢 SQL 排查清单、压测方法
 
