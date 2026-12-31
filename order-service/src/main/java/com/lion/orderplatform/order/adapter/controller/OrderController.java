@@ -3,12 +3,14 @@ package com.lion.orderplatform.order.adapter.controller;
 import com.lion.orderplatform.common.BizException;
 import com.lion.orderplatform.common.ErrorCode;
 import com.lion.orderplatform.common.Result;
+import com.lion.orderplatform.order.adapter.ratelimit.CreateOrderRateLimiter;
 import com.lion.orderplatform.order.app.OrderServiceI;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
 import com.lion.orderplatform.order.app.dto.PricePreviewQry;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -28,6 +31,8 @@ import java.util.List;
 public class OrderController {
 
     private final OrderServiceI orderService;
+    private final CreateOrderRateLimiter createOrderRateLimiter;
+    private final MeterRegistry meterRegistry;
 
     /**
      * 创建订单。带 Idempotency-Key 时同一 key 只会创建一个订单：
@@ -37,18 +42,33 @@ public class OrderController {
     public Result<OrderDTO> create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody CreateOrderCmd cmd) {
+        if (!createOrderRateLimiter.tryAcquire()) {
+            // 被限流也要打点：告警看 order.create{result=rate_limited} 的比例
+            meterRegistry.counter("order.create", "result", "rate_limited").increment();
+            throw new BizException(ErrorCode.B_RATE_LIMITED);
+        }
         cmd.setIdempotencyKey(idempotencyKey);
+        long startNanos = System.nanoTime();
         try {
-            return Result.ok(orderService.createOrder(cmd));
+            OrderDTO created = orderService.createOrder(cmd);
+            recordCreate("created", startNanos);
+            return Result.ok(created);
         } catch (DuplicateKeyException e) {
             if (idempotencyKey != null && !idempotencyKey.isBlank()) {
                 OrderDTO existing = orderService.findByIdempotentKey(idempotencyKey.trim());
                 if (existing != null) {
+                    recordCreate("idempotent_replay", startNanos);
                     return Result.ok(existing);
                 }
             }
             throw new BizException(ErrorCode.B_IDEMPOTENT_CONFLICT);
         }
+    }
+
+    private void recordCreate(String result, long startNanos) {
+        meterRegistry.counter("order.create", "result", result).increment();
+        meterRegistry.timer("order.create.latency", "result", result)
+                .record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
     }
 
     /** 价格试算（与下单共用 PriceCalculator；不创建订单、不核销券）。 */
@@ -64,7 +84,9 @@ public class OrderController {
 
     @PostMapping("/{orderNo}/cancel")
     public Result<OrderDTO> cancel(@PathVariable String orderNo) {
-        return Result.ok(orderService.cancel(orderNo));
+        OrderDTO dto = orderService.cancel(orderNo);
+        meterRegistry.counter("order.cancel").increment();
+        return Result.ok(dto);
     }
 
     @GetMapping("/{orderNo}/status-logs")

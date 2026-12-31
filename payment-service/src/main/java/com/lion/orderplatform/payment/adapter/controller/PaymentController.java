@@ -9,6 +9,7 @@ import com.lion.orderplatform.payment.app.dto.PaymentCallbackCmd;
 import com.lion.orderplatform.payment.app.dto.PaymentDTO;
 import com.lion.orderplatform.payment.app.dto.RefundDTO;
 import com.lion.orderplatform.payment.app.dto.RefundPaymentCmd;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,7 @@ import java.util.List;
 public class PaymentController {
 
     private final PaymentServiceI paymentService;
+    private final MeterRegistry meterRegistry;
 
     /** 创建支付单（mock 支付网关，不接真实渠道）。 */
     @PostMapping
@@ -38,8 +40,10 @@ public class PaymentController {
     /** 支付回调（模拟第三方支付渠道回调）：需带合法签名、金额与时间戳，幂等。 */
     @PostMapping("/{payNo}/callback")
     public Result<PaymentDTO> callback(@PathVariable String payNo, @RequestBody CallbackRequest body) {
-        return Result.ok(paymentService.callback(new PaymentCallbackCmd(
-                payNo, body.success() == null || body.success(), body.amount(), body.timestamp(), body.sign())));
+        PaymentDTO dto = paymentService.callback(new PaymentCallbackCmd(
+                payNo, body.success() == null || body.success(), body.amount(), body.timestamp(), body.sign()));
+        meterRegistry.counter("payment.callback", "result", dto.status()).increment();
+        return Result.ok(dto);
     }
 
     @GetMapping("/{payNo}")
@@ -58,7 +62,9 @@ public class PaymentController {
                                     @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                     @RequestBody RefundRequest body) {
         try {
-            return Result.ok(paymentService.refund(new RefundPaymentCmd(payNo, body.amount(), body.reason(), idempotencyKey)));
+            RefundDTO dto = paymentService.refund(new RefundPaymentCmd(payNo, body.amount(), body.reason(), idempotencyKey));
+            meterRegistry.counter("payment.refund", "result", "success").increment();
+            return Result.ok(dto);
         } catch (DuplicateKeyException e) {
             if (idempotencyKey != null && !idempotencyKey.isBlank()) {
                 RefundDTO existing = paymentService.getRefundByIdemKey(payNo, idempotencyKey.trim());

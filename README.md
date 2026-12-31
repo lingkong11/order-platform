@@ -24,7 +24,8 @@
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
 - **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
-- **工程化**：测试（209 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 压测脚本
+- **流量治理与可观测性**：Sentinel 进程内限流（下单接口 QPS 阈值，超限 429 `B_RATE_LIMITED`）、Micrometer + Actuator `/actuator/prometheus` 业务指标（`order.create` / `biz.errors` / `outbox.messages` 等）、`X-Trace-Id` 入口生成 + MDC + Feign 透传
+- **工程化**：测试（222 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 阶梯压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -148,14 +149,14 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 209 个测试（单元 + H2 并发/故障注入），覆盖：
+共 222 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |
 | `common` | Snowflake 唯一性 / 单调递增 / 非法参数；订单状态机合法与非法迁移 |
-| `order-service` | 领域模型（Order 状态机 / Money）· 4 个 Command Executor（下单 / 取消 / 超时 / 支付成功，含幂等与补偿分支）· 3 个 Query Executor · 状态流水（Gateway 落流水 / 查询接口）· ArchUnit 架构规则（分层依赖 + Executor 命名） |
-| `inventory-service` | 领域（Stock 不变量 / 预扣状态）· Reserve / Confirm / Release / GetStock 执行器（幂等重复预扣 / Redis 三态与降级 / DB 条件更新失败回补 / 部分失败补偿 / 重复插入冲突）· Redis Lua 三态映射单测 · ArchUnit 规则 |
-| `payment-service` | 领域（Payment 只允许 INIT 迁移）· Create / Callback / Get / List 执行器（回调成功发事件 / 重复回调幂等 / 失败不发事件 / 并发更新落空）· Gateway 单测 · ArchUnit 规则 |
+| `order-service` | 领域模型（Order 状态机 / Money / PriceCalculator）· Command Executor（下单 / 取消 / 超时 / 支付成功 / 退款事件）· Query Executor（含订单列表）· 状态流水 · 限流器（Sentinel 资源隔离/阈值）· TraceId 过滤器与 Feign 拦截器 · Outbox Gauge · Controller 指标 · 进程内基准 · ArchUnit 架构规则 |
+| `inventory-service` | 领域（Stock 不变量 / 预扣状态）· Reserve / Confirm / Release / Restock / Reconcile / GetStock 执行器（幂等 / Redis 三态与降级 / 热点分桶 / 对账差异）· Redis Lua 三态映射单测 · 并发不超卖 / 分桶并发 · ArchUnit 规则 |
+| `payment-service` | 领域（Payment 只允许 INIT 迁移）· Create / Callback（验签 + 时间窗 + 金额校验）/ Refund / Get / List 执行器 · 回调并发 / 退款并发（防超退）· Gateway 单测 · ArchUnit 规则 |
 
 > 单元测试使用 Mockito 隔离 DB / Redis / MQ；并发与故障注入测试用 H2（`MODE=MySQL`）+ 真实 Mapper + 真实事务（`testsupport/H2Db`，不依赖 Docker）：同 key 并发下单、库存并发不超卖、支付 vs 超时并发、支付回调并发、Outbox 投递失败重试/死信。端到端链路的验证方式见 `scripts/demo.sh`。
 

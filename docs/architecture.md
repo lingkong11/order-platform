@@ -173,6 +173,9 @@ sequenceDiagram
 | 并发超额退款 | `t_payment.refunded_amount` 条件更新（`refunded_amount + ? <= amount`）；`uk(pay_no, idem_key)` 幂等键兜底重复提交 |
 | 退款后库存 | 全额退款且未发货：`inventory.restock`（`CONFIRMED → RELEASED` 回补 DB + Redis）；部分退款不回补 |
 | 优惠券并发使用 | `t_user_coupon` 条件更新 `WHERE status='UNUSED'` 核销（`USED → UNUSED` 退券）；订单保存价格快照（原价/优惠/应付/行分摊） |
+| 入口流量突增 | Sentinel 进程内 QPS 限流（`order:create`，`order.rate-limit.create-qps` 默认 100），超限快速失败 `B_RATE_LIMITED` → HTTP 429；限流在 Controller 第一行，先于幂等键与库存 |
+| 跨服务排查 | `X-Trace-Id` 入口读取/生成 → MDC(`traceId`) → 响应头回写；`TraceIdFeignInterceptor` 透传下游；日志 pattern 带 `%X{traceId:-}`（MQ 链路暂不透传） |
+| 运行指标 | Micrometer + `/actuator/prometheus`：`order.create{result}`、`order.create.latency`、`order.cancel`、`payment.callback`、`payment.refund`、`inventory.reserve`、`biz.errors{code}`、`outbox.messages{status}` |
 
 ## 5. 状态机
 
@@ -240,3 +243,19 @@ infrastructure/ persistence（PaymentDO / PaymentMapper / PaymentConverter / Pay
 ```
 
 依赖方向：`adapter → app → domain ← infrastructure`。三个服务各有一个 `ArchitectureTest`（ArchUnit，共 18 条规则）守住分层与 Executor 命名。
+
+## 8. 流量治理与可观测（M6）
+
+```
+客户端 ──X-Trace-Id──► Gateway ──► order-service ──Feign(X-Trace-Id)──► inventory-service
+                                     │  TraceIdFilter → MDC → 日志 %X{traceId}
+                                     │  CreateOrderRateLimiter (Sentinel, resource=order:create, QPS 100)
+                                     │  MeterRegistry: order.create{result=created|idempotent_replay|rate_limited}
+                                     └─ /actuator/prometheus  (order_create_total / biz_errors_total / outbox_messages)
+```
+
+- **限流**：`CreateOrderRateLimiter` 用 Sentinel `FlowRuleManager` 注册 QPS 规则；`SphU.entry` 被 `BlockException` 拒绝 → `B_RATE_LIMITED` → 429。规则按资源名合并注册（`loadRules` 是整体替换）。
+- **指标**：Controller 业务计数 + 延迟 Timer；三服务 `GlobalExceptionHandler` 对 `BizException` / `SysException` 打 `biz.errors{code}`；`OutboxGauge` 每 10s 采集 `outbox.messages{status}`。
+- **TraceId**：HTTP 入口（Servlet Filter）与 Feign 出口（RequestInterceptor）两处；`finally` 清理 MDC。MQ 异步链路未透传（需扩 message header + 消费者拦截器）。
+- **基准**：`OrderPathBenchmarkTest`（H2 真实 SQL + 事务，进程内）给出可复现实测 QPS/分位，数据见 `docs/perf.md §4.1`；k6 阶梯脚本见 `scripts/k6-order.js`。
+- 详见 `docs/cases/C13-rate-limit-sentinel.md`、`docs/cases/C14-observability.md`。

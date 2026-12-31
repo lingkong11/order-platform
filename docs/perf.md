@@ -58,7 +58,44 @@ LIMIT 10;
 
 ## 4. 压测
 
-脚本：`scripts/k6-order.js`（并发下单，默认 50 VU × 30s，可调 `VUS`/`DURATION`）。
+### 4.1 进程内基准（本项目实测，可一条命令复现）
+
+本机交付时没有 Docker（无法启动 MySQL/Redis/RocketMQ）也没有 `k6`，所以除了下面「有 Docker 时再做」的 k6 阶梯压测外，另外给了一个**不依赖外部中间件**的进程内基准：`OrderPathBenchmarkTest`。
+
+- 路径：真实 `CreateOrderCmdExe` → 真实 MyBatis Mapper + H2（`MODE=MySQL`）+ 真实事务 → 写 `t_order` / `t_order_item` / `t_order_status_log` / `t_outbox` / `t_idempotent`
+- 替身：库存为内存假实现（`FakeInventoryGateway`），MQ 为 mock（不真正发消息）；**不含** Redis Lua 与网络开销
+- 命令：`mvn -pl order-service -am test -Dtest=OrderPathBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false`
+- 输出：测试日志里的 `[BENCH] ...` 行
+
+两次运行（同一台 aarch64 容器，JDK 21，4 核可用）的结果：
+
+| 运行 | 并发 | 样本数 | 耗时 | 吞吐 (ops/s) | P50 | P95 | P99 | max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| run 1 | 单线程 | 1000 | 2803 ms | **357** | 2.26 ms | 3.47 ms | 18.49 ms | 55.62 ms |
+| run 1 | 8 线程 | 1600 | 3757 ms | **426** | — | — | — | — |
+| run 2 | 单线程 | 1000 | 3084 ms | **324** | 2.35 ms | 3.65 ms | 27.59 ms | 58.07 ms |
+| run 2 | 8 线程 | 1600 | 3438 ms | **465** | — | — | — | — |
+
+**怎么读这组数字**：
+
+- 单线程 300+ ops/s、P99 在 20–30 ms 量级，说明这条路径本身（5 张表写入 + 2 次幂等查询）在 H2 上是「一次下单 ≈ 3 ms」的量级；
+- 8 线程只有 430–465 ops/s，远没到 8 倍——瓶颈在 H2 的单库锁与同一张 `t_outbox`/`t_order` 的写入竞争，不是业务代码；真实 MySQL 上要重新测，**不能把这两个数字当成生产容量**；
+- 该基准的用途是「改代码前后对比」：例如把幂等查询加索引、把状态流水批量写入，改完再跑一次，看 QPS/分位有没有变化。
+
+### 4.2 k6 阶梯压测（需 Docker + k6，交付时未执行）
+
+脚本：`scripts/k6-order.js`，`ramping-vus` 阶梯：0 → 10 VU（30s）→ 30 VU（30s）→ 60 VU（1m）→ 100 VU（1m）→ 0（30s），带 `Idempotency-Key` 与 `X-Trace-Id`。
+
+阈值（脚本内 `thresholds`）：
+
+| 指标 | 阈值 | 含义 |
+| --- | --- | --- |
+| `http_req_duration` | p(95) < 800 ms、p(99) < 1500 ms | 阈值内请求的延迟上限 |
+| `http_req_failed` | rate < 1% | 非 200/429 的失败率（429 通过 `expectedStatuses` 视为预期状态） |
+| `checks` | rate > 99% | 响应状态必须是 200 或 429 |
+| `order_created` | count > 0 | 至少有订单被创建（防止脚本打错接口全 429） |
+
+自定义指标：`order_created`（200）、`order_throttled`（429）、`order_failed`（其他状态）。
 
 ```bash
 # 1) 启动基础设施与 4 个服务
@@ -68,15 +105,22 @@ mvn -pl inventory-service spring-boot:run &
 mvn -pl payment-service spring-boot:run &
 mvn -pl gateway spring-boot:run &
 
-# 2) 压测（需安装 k6）
+# 2) 冒烟（10s，2 VU）
+k6 run -e BASE_URL=http://localhost:8080 -e SMOKE=1 scripts/k6-order.js
+
+# 3) 阶梯压测
 k6 run -e BASE_URL=http://localhost:8080 scripts/k6-order.js
+
+# 4) 观察限流是否生效（期望：VU 拉到 100 时 order_throttled > 0，且 /actuator/prometheus 里
+#    order_create_total{result="rate_limited"} 增长）
+curl -s http://localhost:8081/actuator/prometheus | grep -E 'order_create_total|biz_errors_total|outbox_messages'
 ```
 
-关注指标与基线：下单接口 P95 < 800ms、P99 < 1500ms、错误率 < 1%（阈值写在 k6 脚本中）。
-
-> 说明：本仓库交付时**未在本地执行压测**（本地环境无 Docker 守护进程，无法启动 MySQL/Redis/RocketMQ），
-> 上述为可复现的压测方法与阈值；在有 Docker 的机器上运行后，可将 `k6` 输出的 `http_req_duration` / `http_req_failed` 结果填入下表作为实测记录。
+> **如实说明**：交付时本机没有 `k6` 二进制（`which k6` 无结果）、没有 Docker 守护进程，以上 k6 阶梯压测**未实际执行**，下面的结果表需要你在有 Docker 的机器上跑完后填入；4.1 的进程内基准是在本机真实跑出来的数字。
 >
-> | 场景 | VU | 吞吐 (req/s) | P50 (ms) | P95 (ms) | P99 (ms) | 错误率 |
-> | --- | --- | --- | --- | --- | --- | --- |
-> | 下单 | 50 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 |
+> | 阶梯 | VU | 吞吐 (req/s) | P50 (ms) | P95 (ms) | P99 (ms) | 错误率 | 429 比例 |
+> | --- | --- | --- | --- | --- | --- | --- | --- |
+> | 1 | 10 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 |
+> | 2 | 30 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 |
+> | 3 | 60 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 |
+> | 4 | 100 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 | 待实测 |

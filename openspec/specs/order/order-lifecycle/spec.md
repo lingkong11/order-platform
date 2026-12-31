@@ -182,3 +182,26 @@
 - GIVEN 订单状态为 CANCELLED
 - WHEN 收到退款事件
 - THEN 不改变订单状态，记录错误日志并确认消费
+
+### Requirement: 下单接口限流
+
+系统 SHALL 对下单接口做 QPS 限流（阈值可配置，默认 100 QPS）；超过阈值 SHALL 快速失败并返回限流业务错误（HTTP 429），且不创建订单、不占用幂等键与库存。
+
+#### Scenario: 超过阈值被限流
+
+- GIVEN 限流阈值 QPS=1
+- WHEN 同一秒内连续调用下单接口
+- THEN 第二次起返回限流错误（429）
+- AND 未创建订单（`t_order` 无新增、库存未被预扣）
+
+#### Scenario: 阈值内正常下单
+
+- GIVEN 限流阈值 QPS=100
+- WHEN 单次调用下单接口
+- THEN 正常创建订单
+
+#### Scenario: 限流先于业务处理
+
+- GIVEN 请求携带 `Idempotency-Key`
+- WHEN 请求被限流
+- THEN 不写入幂等键记录（该 key 之后仍可正常下单）

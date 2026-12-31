@@ -28,7 +28,18 @@ outbox:
   base-backoff-seconds: 5
   relay-interval-ms: 2000
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: payment-service
+
 logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %5p [%X{traceId:-}] [%thread] %logger{36} - %msg%n"
   level:
     com.lion.orderplatform: info
 

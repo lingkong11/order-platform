@@ -17,16 +17,16 @@
 
 ---
 
-## 1. 现状基线（2026-12-30）
+## 1. 现状基线（2026-12-31）
 
 | 维度 | 已有 |
 | --- | --- |
 | 服务 | `gateway:8080` · `order-service:8081` · `inventory-service:8082` · `payment-service:8083` · `common` |
-| 数据表（9） | `t_order` `t_order_item` `t_stock` `t_stock_reservation` `t_payment` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` |
-| 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 |
-| 接口 | `POST /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`；`/api/inventory/{reserve,confirm,release,{skuId}}`；`/api/payments`、`/api/payments/{payNo}/callback` |
-| 测试 | 209 个测试（含 18 条 ArchUnit 架构规则，8 个并发/故障注入用例） |
-| 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md` |
+| 数据表（13） | `t_order` `t_order_item` `t_stock` `t_stock_bucket` `t_stock_reservation` `t_payment` `t_refund` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` `t_user_coupon` `t_reconcile_diff` |
+| 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 + 热点分桶 + 对账 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 · 回调验签/金额校验/退款 · 价格计算与优惠券 · Sentinel 限流 · Micrometer 指标 · TraceId 透传 |
+| 接口 | `POST /api/orders`、`POST /api/orders/price-preview`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`、`GET /api/orders/{orderNo}/status-logs`；`/api/inventory/{reserve,confirm,release,restock,{skuId},reconcile-diffs}`；`/api/payments`、`/api/payments/{payNo}/callback`、`/api/payments/{payNo}/refunds`；`/actuator/prometheus` |
+| 测试 | 222 个测试（含 18 条 ArchUnit 架构规则、并发/故障注入用例；`mvn test` 全绿） |
+| 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md`（含进程内基准实测）· `docs/cases/C1–C14` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
 
@@ -42,35 +42,35 @@
 | --- | --- | --- | --- | --- |
 | S1 | 正常下单全链路 | 订单、库存、支付三个域怎么协作 | 聚合划分、同步/异步边界、状态机 | ✅ |
 | S2 | 幂等下单 | 用户重复点击、超时重试、网关重放 | 幂等键 + DB 唯一索引、并发冲突处理 | ✅ |
-| S3 | 库存扣减与防超卖 | 并发扣减、Redis 与 DB 双写不一致 | Redis Lua、条件更新、预扣流水 | 🟡（缺热点分桶） |
+| S3 | 库存扣减与防超卖 | 并发扣减、Redis 与 DB 双写不一致 | Redis Lua、条件更新、预扣流水、热点分桶 | ✅ |
 | S4 | 超时未支付自动关单 | 延迟消息丢失怎么办 | RocketMQ 延迟消息 + 扫表兜底 | ✅ |
-| S5 | 支付回调 | 重复回调、乱序回调、伪造回调 | 幂等、CAS、验签、金额校验 | 🟡（缺验签/金额校验） |
+| S5 | 支付回调 | 重复回调、乱序回调、伪造回调 | 幂等、CAS、验签、金额校验 | ✅ |
 | S6 | 取消订单与库存回补 | 取消与支付并发、回补重复 | 状态机 + CAS + 幂等释放 | ✅ |
 
 ### 进阶篇 · 一致性与可靠性
 
 | # | 场景 | 经典问题 | 关键技术 | 状态 |
 | --- | --- | --- | --- | --- |
-| S7 | 分布式事务 | 订单成功、库存失败（或反过来） | 本地消息表 + 补偿；对比 XA/TCC/Saga | 🟡（缺方案对比与故障演练） |
+| S7 | 分布式事务 | 订单成功、库存失败（或反过来） | 本地消息表 + 补偿；对比 XA/TCC/Saga | ✅ |
 | S8 | 消息可靠性 | 丢消息、重复消费、堆积、乱序 | Outbox、`t_consumed_message`、重试退避、死信、顺序消息 | ✅ |
-| S9 | 对账与数据修复 | Redis 与 DB 库存不一致、支付渠道对账 | 定时对账任务、差异表、人工修复入口 | ⬜ |
-| S10 | 状态机与业务流水 | 状态混乱、排查无据可查 | 状态流水表、状态迁移校验、审计 | ⬜（有枚举无流水） |
+| S9 | 对账与数据修复 | Redis 与 DB 库存不一致、支付渠道对账 | 定时对账任务、差异表、人工修复入口 | ✅（库存对账 + 差异表） |
+| S10 | 状态机与业务流水 | 状态混乱、排查无据可查 | 状态流水表、状态迁移校验、审计 | ✅ |
 
 ### 业务篇 · 真实电商复杂度
 
 | # | 场景 | 经典问题 | 关键技术 | 状态 |
 | --- | --- | --- | --- | --- |
-| S11 | 价格计算与优惠 | 试算与结算价格不一致、优惠叠加、分摊 | 价格快照、试算/结算分离、优惠并行计算、金额分摊 | ⬜ |
-| S12 | 退款与售后 | 部分退款、重复退款、退款后库存回补 | 退款单、幂等、状态机、金额校验 | ⬜ |
+| S11 | 价格计算与优惠 | 试算与结算价格不一致、优惠叠加、分摊 | 价格快照、试算/结算分离、优惠并行计算、金额分摊 | ✅ |
+| S12 | 退款与售后 | 部分退款、重复退款、退款后库存回补 | 退款单、幂等、状态机、金额校验 | ✅ |
 | S13 | 履约 | 发货、确认收货、超时自动确认 | 状态推进、定时任务、履约流水 | 🟡（状态有，接口无） |
 
 ### 架构篇 · 规模化与稳定性
 
 | # | 场景 | 经典问题 | 关键技术 | 状态 |
 | --- | --- | --- | --- | --- |
-| S14 | 大促流量治理 | 热点 SKU 打满 DB、突发流量雪崩 | 库存分桶、本地/多级缓存、Sentinel 限流降级、请求合并、队列削峰 | ⬜ |
-| S15 | 可观测性 | 出问题不知道卡在哪 | TraceId 透传、Micrometer 指标、关键告警、结构化日志 | ⬜ |
-| S16 | 数据规模 | 单表千万行、深分页、订单归档 | 分库分表路由、游标分页、冷热分离、归档 | ⬜ |
+| S14 | 大促流量治理 | 热点 SKU 打满 DB、突发流量雪崩 | 库存分桶、Sentinel 限流、缓存、队列削峰 | 🟡（分桶 + 限流已做；缓存/降级/削峰留作扩展） |
+| S15 | 可观测性 | 出问题不知道卡在哪 | TraceId 透传、Micrometer 指标、结构化日志 | 🟡（TraceId + 指标已做；告警规则/OTel 留作扩展） |
+| S16 | 数据规模 | 单表千万行、深分页、订单归档 | 分库分表路由、游标分页、冷热分离、归档 | ⬜（M7） |
 
 ---
 
@@ -133,17 +133,18 @@ t_outbox             本地消息表 PK id, UK message_id, KEY(status, next_retr
 t_consumed_message   消费幂等表 PK message_id
 t_idempotent         幂等记录表 PK idem_key
 t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每次状态迁移一行
+t_refund             退款单     PK id, UK refund_no, UK(pay_no, idem_key)  ← 部分退款/幂等
+t_stock_bucket       库存分桶   PK(sku_id, bucket_no)   ← 热点 SKU 分桶
+t_reconcile_diff    对账差异   PK id, UK(biz_type, biz_id)  ← OPEN / RESOLVED
+t_user_coupon        用户优惠券 PK id, KEY(user_id, status)  ← CAS 核销 / 取消退券
 ```
 
 ### 4.2 规划新增表
 
 | 表 | 用途 | 关键字段 |
 | --- | --- | --- |
-| `t_refund` | 退款单（支持部分退款） | `refund_no, order_no, amount, status, reason` |
-| `t_stock_bucket` | 热点 SKU 库存分桶 | `sku_id, bucket_no, available_stock`，PK(sku_id, bucket_no) |
-| `t_reconcile_diff` | 对账差异 | `biz_type, biz_id, expected, actual, status` |
-| `t_coupon` / `t_user_coupon` | 优惠券（若做 S11） | `coupon_id, user_id, amount, status, used_order_no` |
-| `t_order_archive` | 订单归档（S16） | 归档表结构同 `t_order` + `archived_at` |
+| `t_order_archive` | 订单归档（S16，M7） | 归档表结构同 `t_order` + `archived_at` |
+| `t_order_item_archive` | 订单明细归档（S16，M7） | 结构同 `t_order_item` + `archived_at` |
 
 ### 4.3 设计规范（每条都对应一个案例）
 
@@ -261,14 +262,17 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 - 分库分表：按 `user_id` 分 64 表；查询维度 `user_id` 直接路由，`order_no` 内嵌分片位；`status + expire_at` 的扫描任务按全表遍历/归档表处理。
 - 深分页：`WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?` 游标分页（见 `docs/perf.md`）。
 
-### C13 流量治理（S14，规划）
+### C13 流量治理（S14，已完成限流部分）
 
-- Sentinel：下单接口 QPS 限流、预扣超时熔断、降级返回「稍后重试」；缓存：SKU 详情本地缓存 + Redis；队列削峰：大促时下单先入队再异步创建（可选对比「同步下单 vs 排队下单」的时延/成功率）。
-- 验证：k6 压测阶梯加压，记录 QPS/RT/错误率拐点（本机无 docker，待实测）。
+- **已实现**：Sentinel 进程内 QPS 限流（`order:create`，`order.rate-limit.create-qps` 默认 100），超限快速失败 → `B_RATE_LIMITED`（429），在 Controller 入口第一行、先于幂等键与库存；被单独打点 `order.create{result=rate_limited}`。规则按资源名合并注册（`FlowRuleManager.loadRules` 是整体替换，多资源共存不能各自 `loadRules`）。
+- **验证**：✅ 实测：`CreateOrderRateLimiterTest`（阈值内全放行 / QPS=1 首请求放行后续拒绝 / 资源隔离）；`OrderControllerTest`（限流不调用下单服务、不计 created、计 rate_limited）。
+- **未做（扩展）**：熔断降级（预扣超时 → 降级提示）、缓存（SKU 本地 + Redis）、队列削峰；k6 阶梯压测脚本已写好（`scripts/k6-order.js`，0→10→30→60→100 VU + 阈值），但本机无 k6/无 Docker **未实测**，见 `docs/perf.md §4.2`。
 
-### C14 可观测性（S15，规划）
+### C14 可观测性（S15，已完成核心部分）
 
-- `X-Request-Id` 网关注入 → MDC → Feign/MQ header 透传；Micrometer 指标：下单 QPS、成功率、P99、库存预扣失败率、Outbox lag、死信数；结构化日志（orderNo 贯穿）；告警规则示例。
+- **已实现**：`X-Trace-Id` 入口读取/生成 → MDC(`traceId`) → 响应头回写 → `finally` 清理，日志 pattern `%X{traceId:-}`；Feign `RequestInterceptor` 透传；Micrometer + Actuator `/actuator/prometheus`；业务指标 `order.create{result}` + `order.create.latency`、`order.cancel`、`payment.callback`、`payment.refund`、`inventory.reserve`、`biz.errors{code}`、`outbox.messages{status}`（`OutboxGauge` 定时采集）。MQ 链路 traceId 暂不透传（文档注明）。
+- **验证**：✅ 实测：`TraceIdFilterTest`、`TraceIdFeignInterceptorTest`、`OrderControllerTest`、`OutboxGaugeTest`（H2 真实 count）。
+- **未做（扩展）**：OTel Span / 耗时分解、Alertmanager 告警规则、Grafana 面板（需要真实运行环境）。
 
 ---
 
@@ -280,10 +284,10 @@ t_order_status_log   状态流水   PK id, KEY(order_no, created_at)   ← 每�
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 209 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 222 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
-| 压测 | k6（`scripts/k6-order.js`） | 下单吞吐、超卖校验、RT 分布 |
+| 压测 | k6 阶梯压测（`scripts/k6-order.js`）+ 进程内基准（`OrderPathBenchmarkTest`） | 下单吞吐、超卖校验、RT 分布（基准已实测，k6 待有 Docker 环境执行） |
 | 故障注入 | 可配置开关 + 单测模拟 | MQ 不可用、Redis 不可用、DB 异常、消息重复/延迟 |
 
 并发测试模板（示例）：
@@ -319,15 +323,15 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 
 ## 7. 路线图
 
-| 里程碑 | 内容 | 验收（可验证） | 文档产出 |
-| --- | --- | --- | --- |
-| **M1 领域模型与状态机** | `OrderStatus` 状态迁移表 + `t_order_status_log` 流水；状态机单测覆盖所有非法迁移 | 非法迁移被拒的测试全绿；每次状态变化有流水 | `C10` 草稿 |
-| **M2 一致性加固** | 分布式事务故障演练（预扣失败回补、MQ 不可用、Redis 不可用降级）；并发幂等/超卖/支付回调并发测试 | 新增并发+故障注入测试全绿；文档记录实测结果 | `C1 C2 C6 C7` |
-| **M3 支付与逆向** | 回调验签 + 金额校验；退款单（全额/部分、幂等）；取消/退款库存回补规则 | 退款/取消相关测试全绿；重复回调/并发只生效一次 | `C5 C8` |
-| **M4 热点与对账** | `t_stock_bucket` 分桶 + Redis/DB 库存对账任务 + `t_reconcile_diff` | 分桶后并发不超卖；对账任务能发现人工制造的差异 | `C3 C12` |
-| **M5 价格与优惠** | `PriceCalculator` 纯函数 + 价格快照 + 优惠券核销 CAS | 优惠组合用例表全绿；同券并发只核销一次 | `C10`（价）`C11` |
-| **M6 流量治理与可观测** | Sentinel 限流/降级、Micrometer 指标、TraceId 透传、k6 阶梯压测报告 | 压测报告（QPS/RT/错误率）+ 指标截图/日志 | `C13 C14` |
-| **M7 数据规模** | 游标分页、归档表、分片路由设计（文档 + 最小实现） | 深分页对比测试；路由单测 | `C12`（S16） |
+| 里程碑 | 内容 | 验收（可验证） | 文档产出 | 状态 |
+| --- | --- | --- | --- | --- |
+| **M1 领域模型与状态机** | `OrderStatus` 状态迁移表 + `t_order_status_log` 流水；状态机单测覆盖所有非法迁移 | 非法迁移被拒的测试全绿；每次状态变化有流水 | `C10` 草稿 | ✅ |
+| **M2 一致性加固** | 分布式事务故障演练（预扣失败回补、MQ 不可用、Redis 不可用降级）；并发幂等/超卖/支付回调并发测试 | 新增并发+故障注入测试全绿；文档记录实测结果 | `C1 C2 C6 C7` | ✅ |
+| **M3 支付与逆向** | 回调验签 + 金额校验；退款单（全额/部分、幂等）；取消/退款库存回补规则 | 退款/取消相关测试全绿；重复回调/并发只生效一次 | `C5 C8` | ✅ |
+| **M4 热点与对账** | `t_stock_bucket` 分桶 + Redis/DB 库存对账任务 + `t_reconcile_diff` | 分桶后并发不超卖；对账任务能发现人工制造的差异 | `C3 C12` | ✅ |
+| **M5 价格与优惠** | `PriceCalculator` 纯函数 + 价格快照 + 优惠券核销 CAS | 优惠组合用例表全绿；同券并发只核销一次 | `C10`（价）`C11` | ✅ |
+| **M6 流量治理与可观测** | Sentinel 限流/降级、Micrometer 指标、TraceId 透传、k6 阶梯压测报告 | 压测报告（QPS/RT/错误率）+ 指标截图/日志 | `C13 C14` | ✅（k6 压测未实测） |
+| **M7 数据规模** | 游标分页、归档表、分片路由设计（文档 + 最小实现） | 深分页对比测试；路由单测 | `C12`（S16） | 🚧 |
 
 > 顺序原则：**先把「 correctness（正确性）」练扎实（M1–M3），再练「performance / scale」（M4–M7）**。
 

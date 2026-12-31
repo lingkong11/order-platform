@@ -23,7 +23,7 @@
 
 ## 3. 数据表
 
-`t_order`、`t_order_item`、`t_stock`、`t_stock_reservation`、`t_payment`、`t_outbox`、`t_consumed_message`、`t_idempotent`
+`t_order`、`t_order_item`、`t_stock`、`t_stock_bucket`、`t_stock_reservation`、`t_payment`、`t_refund`、`t_outbox`、`t_consumed_message`、`t_idempotent`、`t_order_status_log`、`t_user_coupon`、`t_reconcile_diff`
 （建表脚本：`docker/mysql/init.sql`）
 
 ## 4. 外部接口（摘要）
@@ -33,12 +33,17 @@
 | POST | `/api/orders` | 创建订单（可选 `Idempotency-Key` 头） |
 | GET | `/api/orders/{orderNo}` | 订单详情 |
 | POST | `/api/orders/{orderNo}/cancel` | 取消订单 |
-| GET | `/api/orders?userId=&page=&size=` | 用户订单分页 |
-| POST | `/api/inventory/reserve` · `/confirm` · `/release` | 库存预扣 / 确认 / 释放 |
+| GET | `/api/orders?userId=&page=&size=` | 用户订单分页（offset） |
+| POST | `/api/orders/price-preview` | 价格试算 |
+| GET | `/api/orders/{orderNo}/status-logs` | 状态流水 |
+| POST | `/api/inventory/reserve` · `/confirm` · `/release` · `/restock` | 库存预扣 / 确认 / 释放 / 退款回补 |
+| GET | `/api/inventory/reconcile-diffs` | 库存对账差异 |
 | GET | `/api/inventory/{skuId}` | 查询库存 |
 | POST | `/api/payments` | 创建支付单 |
 | POST | `/api/payments/{payNo}/callback?success=` | 支付回调（mock） |
 | GET | `/api/payments/{payNo}` · `/api/payments?orderNo=` | 支付单查询 |
+| POST | `/api/payments/{payNo}/refunds` · GET 同路径 | 退款 / 退款记录（可选 `Idempotency-Key`） |
+| GET | `/actuator/prometheus` | 指标（三个服务均暴露） |
 
 ## 5. 文档地图（按阅读顺序）
 
@@ -50,7 +55,7 @@
 6. `docs/COLA-SPEC.md` —— 实现规范：分层、CQRS 命名、错误码、测试、PR 清单
 7. `docs/architecture.md` · `docs/perf.md` —— 架构时序 / 索引与压测
 
-## 6. 在改什么（2026-12-30，进行中：无；下一步见 docs/DESIGN.md 路线图）
+## 6. 在改什么（2026-12-31，进行中：无；下一步见 docs/DESIGN.md 路线图）
 
 | change | 状态 | 说明 |
 | --- | --- | --- |
@@ -60,7 +65,8 @@
 | `archive/2026-12-30-m2-consistency-hardening` | 已归档 | M2：H2 并发/故障注入测试 + Redis 异常降级（cases C1/C2/C6/C7） |
 | `archive/2026-12-30-m3-payment-refund` | 已归档 | M3：回调验签 + 金额校验 + 退款/REFUNDED/restock（cases C5/C8） |
 | `archive/2026-12-30-m4-bucket-reconcile` | 已归档 | M4：热点库存分桶 + 库存对账（case C3） |
-| `archive/2026-12-30-m5-pricing-coupon` | 已归档 | M5：PriceCalculator + 价格快照 + 优惠券 CAS（209 测试全绿，cases C10/C11） |
+| `archive/2026-12-30-m5-pricing-coupon` | 已归档 | M5：PriceCalculator + 价格快照 + 优惠券 CAS（cases C10/C11） |
+| `archive/2026-12-31-m6-traffic-observability` | 已归档 | M6：Sentinel 限流 429 + Micrometer 指标 + TraceId 透传 + 进程内基准（222 测试全绿，cases C13/C14） |
 
 ## 7. SDD 工作流速查
 

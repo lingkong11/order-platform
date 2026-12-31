@@ -9,6 +9,7 @@ import com.lion.orderplatform.inventory.app.dto.ReconcileDiffDTO;
 import com.lion.orderplatform.inventory.app.dto.StockDTO;
 
 import java.util.List;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,10 +24,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class InventoryController {
 
     private final InventoryServiceI inventoryService;
+    private final MeterRegistry meterRegistry;
 
     @PostMapping("/reserve")
     public Result<Void> reserve(@RequestBody ReserveRequest request) {
         inventoryService.reserve(ReserveStockCmd.from(request));
+        meterRegistry.counter("inventory.reserve", "result", "ok").increment();
         return Result.ok();
     }
 
