@@ -4,6 +4,7 @@ import com.lion.orderplatform.common.enums.OrderStatus;
 import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -33,6 +34,12 @@ public interface OrderGateway {
 
     /** 按用户分页查询（创建时间倒序），每页最多 100 条。 */
     List<Order> listByUser(Long userId, int page, int size);
+
+    /**
+     * 游标（seek）分页：按 {@code created_at DESC, id DESC} 返回位于游标之后的最多 {@code size} 条。
+     * {@code cursorCreatedAt == null} 表示从最新一条开始（首页）。
+     */
+    List<Order> listByUserAfter(Long userId, LocalDateTime cursorCreatedAt, Long cursorId, int size);
 
     /** 查询已过期且仍为 PENDING_PAYMENT 的订单（扫描兜底用）。 */
     List<Order> findExpiredPending(int limit);

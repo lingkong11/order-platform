@@ -22,6 +22,7 @@ import com.lion.orderplatform.order.domain.order.Order;
 import com.lion.orderplatform.order.domain.order.OrderItem;
 import com.lion.orderplatform.order.domain.order.PriceCalculator;
 import com.lion.orderplatform.order.domain.order.Pricing;
+import com.lion.orderplatform.order.domain.order.ShardRouter;
 import com.lion.orderplatform.order.domain.order.StatusChangeReason;
 import lombok.RequiredArgsConstructor;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
@@ -74,7 +75,7 @@ public class CreateOrderCmdExe {
         }
 
         List<OrderItem> items = toDomainItems(cmd);
-        String orderNo = SnowflakeIdGenerator.no("O");
+        String orderNo = ShardRouter.newOrderNo(cmd.getUserId()); // O<两位分片>-<雪花ID>
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expireAt = now.plusMinutes(orderProperties.getExpireMinutes());
 

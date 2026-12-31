@@ -85,8 +85,26 @@ public class OrderGatewayImpl implements OrderGateway {
                 new LambdaQueryWrapper<OrderDO>()
                         .eq(OrderDO::getUserId, userId)
                         .orderByDesc(OrderDO::getCreatedAt));
-        List<OrderDO> records = result.getRecords();
-        if (records.isEmpty()) {
+        return toDomainWithItems(result.getRecords());
+    }
+
+    @Override
+    public List<Order> listByUserAfter(Long userId, LocalDateTime cursorCreatedAt, Long cursorId, int size) {
+        LambdaQueryWrapper<OrderDO> wrapper = new LambdaQueryWrapper<OrderDO>()
+                .eq(OrderDO::getUserId, userId);
+        if (cursorCreatedAt != null && cursorId != null) {
+            // (created_at < ? OR (created_at = ? AND id < ?)) —— 元组比较的等价展开，MySQL/H2 都能走 (user_id, created_at, id) 索引
+            wrapper.and(w -> w.lt(OrderDO::getCreatedAt, cursorCreatedAt)
+                    .or(o -> o.eq(OrderDO::getCreatedAt, cursorCreatedAt).lt(OrderDO::getId, cursorId)));
+        }
+        wrapper.orderByDesc(OrderDO::getCreatedAt).orderByDesc(OrderDO::getId)
+                .last("LIMIT " + size);
+        return toDomainWithItems(orderMapper.selectList(wrapper));
+    }
+
+    /** 批量装载明细并转领域对象（列表类查询复用，避免 N+1）。 */
+    private List<Order> toDomainWithItems(List<OrderDO> records) {
+        if (records == null || records.isEmpty()) {
             return List.of();
         }
         Map<String, List<OrderItemDO>> itemsByOrder = orderItemMapper.selectList(

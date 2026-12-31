@@ -3,6 +3,7 @@ CREATE TABLE t_order (
   status VARCHAR(24) NOT NULL, expire_at TIMESTAMP(3) NOT NULL, created_at TIMESTAMP(3) NOT NULL, updated_at TIMESTAMP(3) NOT NULL,
   PRIMARY KEY (id), CONSTRAINT uk_order_no UNIQUE (order_no)
 );
+CREATE INDEX idx_order_user_created ON t_order (user_id, created_at, id);
 CREATE TABLE t_order_item (
   id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, sku_id BIGINT NOT NULL, sku_name VARCHAR(128) NOT NULL,
   price BIGINT NOT NULL, qty INT NOT NULL, discount_amount BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (id)
@@ -27,4 +28,16 @@ CREATE TABLE t_user_coupon (
 );
 CREATE TABLE t_consumed_message (
   message_id VARCHAR(64) NOT NULL, topic VARCHAR(64) NOT NULL, consumed_at TIMESTAMP(3) NOT NULL, PRIMARY KEY (message_id)
+);
+CREATE TABLE t_order_archive (
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, user_id BIGINT NOT NULL, total_amount BIGINT NOT NULL,
+  original_amount BIGINT NOT NULL DEFAULT 0, discount_amount BIGINT NOT NULL DEFAULT 0, user_coupon_id BIGINT,
+  refunded_amount BIGINT NOT NULL DEFAULT 0, status VARCHAR(24) NOT NULL, expire_at TIMESTAMP(3) NOT NULL,
+  created_at TIMESTAMP(3) NOT NULL, updated_at TIMESTAMP(3) NOT NULL, archived_at TIMESTAMP(3) NOT NULL,
+  PRIMARY KEY (id), CONSTRAINT uk_order_archive_no UNIQUE (order_no)
+);
+CREATE TABLE t_order_item_archive (
+  id BIGINT NOT NULL, order_no VARCHAR(32) NOT NULL, sku_id BIGINT NOT NULL, sku_name VARCHAR(128) NOT NULL,
+  price BIGINT NOT NULL, qty INT NOT NULL, discount_amount BIGINT NOT NULL DEFAULT 0, archived_at TIMESTAMP(3) NOT NULL,
+  PRIMARY KEY (id)
 );

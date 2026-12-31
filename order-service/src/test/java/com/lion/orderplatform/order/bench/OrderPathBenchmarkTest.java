@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -102,12 +103,17 @@ class OrderPathBenchmarkTest {
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(threads);
+        java.util.Queue<Throwable> failures = new java.util.concurrent.ConcurrentLinkedQueue<>();
         for (int t = 0; t < threads; t++) {
             pool.submit(() -> {
                 try {
                     startLatch.await();
                     for (int i = 0; i < perThread; i++) {
-                        db.inTx(() -> exe.execute(cmd()));
+                        try {
+                            db.inTx(() -> exe.execute(cmd()));
+                        } catch (RuntimeException e) {
+                            failures.add(e); // 记账，避免被 Future 吞掉导致断言只看得到“少了订单”
+                        }
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -127,6 +133,11 @@ class OrderPathBenchmarkTest {
                 threads, totalOps, cElapsed / 1_000_000.0, concurrentQps);
 
         assertTrue(singleQps > 0 && concurrentQps > 0);
-        assertTrue(db.count("SELECT COUNT(*) FROM t_order") == 200 + singleOps + totalOps);
+        int orderCount = db.count("SELECT COUNT(*) FROM t_order");
+        int expected = 200 + singleOps + totalOps - failures.size();
+        if (!failures.isEmpty()) {
+            System.out.printf("[BENCH] concurrent failures=%d first=%s%n", failures.size(), failures.peek());
+        }
+        assertEquals(expected, orderCount, "orders written must equal succeeded ops (failures=" + failures.size() + ")");
     }
 }

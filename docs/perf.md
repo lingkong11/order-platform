@@ -21,7 +21,12 @@
 
 ## 2. 深分页优化
 
-订单列表接口当前使用 MyBatis-Plus `Page`（offset 分页），数据量大时应改为 **seek 分页**：
+订单列表有两套分页：
+
+| 接口 | 方式 | 适用 |
+| --- | --- | --- |
+| `GET /api/orders?userId=&page=&size=` | offset（MyBatis-Plus `Page`） | 兼容旧前端、浅页 |
+| `GET /api/orders/cursor?userId=&cursor=&size=` | **游标（seek）** | 深翻页、导出、消息滚动加载 |
 
 ```sql
 -- 传统 offset 分页：越往后越慢（要扫描并丢弃前 N 行）
@@ -30,12 +35,41 @@ WHERE user_id = ?
 ORDER BY created_at DESC, id DESC
 LIMIT 100000, 10;
 
--- seek（游标）分页：利用 idx_user_created，始终走索引定位
+-- seek（游标）分页：走 (user_id, created_at DESC, id DESC) 索引定位，只取一页
 SELECT * FROM t_order
 WHERE user_id = ?
-  AND (created_at, id) < (?, ?)      -- 上一页最后一行的 (created_at, id)
+  AND (created_at < ? OR (created_at = ? AND id < ?))   -- 上一页最后一行的 (created_at, id)
 ORDER BY created_at DESC, id DESC
 LIMIT 10;
+```
+
+- 索引：`idx_user_created (user_id, created_at DESC, id DESC)`（M7 之前的索引缺 `id`，`id` 是排序 tiebreaker 也是 seek 条件，必须进索引）。
+- 游标：`base64url("{createdAtEpochMilli}:{id}")`，不透明；查询返回 `size + 1` 条判断 `hasMore`。
+- 为什么排序键要 `(created_at, id)`：同一毫秒可能有多笔订单，只用 `created_at` 翻页会重复/漏行；Snowflake `id` 唯一且递增，做 tiebreaker。
+
+**实测（本机，H2 内存库 3000 行、每页 20、翻完 150 页）**：
+
+```
+run 1: [DEEP-PAGE] offset: total=945ms deepPage=3ms  | cursor: total=1816ms deepPage=16ms
+run 2: [DEEP-PAGE] offset: total=891ms deepPage=2ms  | cursor: total=1716ms deepPage=3ms
+```
+
+如实说明：**H2 上 offset 反而更快**（内存库对 `OFFSET 2980` 几乎没有代价，而游标每页多一次 MyBatis 调用 + 游标编解码）。这组数字只证明了**两种分页结果完全一致（不重不漏）**，不代表游标在 MySQL 上更快。
+
+**在 MySQL 上验证 seek 收益的方法**（本机无 Docker/MySQL，未实测）：
+
+```sql
+-- 1) offset 深页：type=range 但 rows≈offset+limit（要扫 100010 行再丢 100000 行）
+EXPLAIN ANALYZE SELECT * FROM t_order WHERE user_id = 1
+ORDER BY created_at DESC, id DESC LIMIT 100000, 10;
+
+-- 2) seek：rows≈10（索引定位后只读一页）
+EXPLAIN ANALYZE SELECT * FROM t_order WHERE user_id = 1
+  AND (created_at < '2026-01-01 00:00:00' OR (created_at = '2026-01-01 00:00:00' AND id < 123))
+ORDER BY created_at DESC, id DESC LIMIT 10;
+
+-- 3) 造数据的脚本（100 万行）：
+--    INSERT INTO t_order ... SELECT ... FROM information_schema.columns ... LIMIT 1000000;
 ```
 
 ## 3. 慢 SQL 排查清单

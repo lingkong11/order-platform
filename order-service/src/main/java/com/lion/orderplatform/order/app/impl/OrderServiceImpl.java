@@ -7,6 +7,7 @@ import com.lion.orderplatform.order.app.dto.CancelOrderCmd;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
 import com.lion.orderplatform.order.app.dto.GetOrderQry;
 import com.lion.orderplatform.order.app.dto.ListOrdersQry;
+import com.lion.orderplatform.order.app.dto.OrderCursorPage;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
@@ -19,6 +20,7 @@ import com.lion.orderplatform.order.app.executor.command.HandleOrderTimeoutCmdEx
 import com.lion.orderplatform.order.app.executor.query.FindOrderByIdempotencyKeyQryExe;
 import com.lion.orderplatform.order.app.executor.query.GetOrderQryExe;
 import com.lion.orderplatform.order.app.executor.query.GetOrderStatusLogQryExe;
+import com.lion.orderplatform.order.app.executor.query.ListOrdersCursorQryExe;
 import com.lion.orderplatform.order.app.executor.query.ListOrdersQryExe;
 import com.lion.orderplatform.order.app.executor.query.PricePreviewQryExe;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +43,7 @@ public class OrderServiceImpl implements OrderServiceI {
     private final GetOrderStatusLogQryExe getOrderStatusLogQryExe;
     private final GetOrderQryExe getOrderQryExe;
     private final ListOrdersQryExe listOrdersQryExe;
+    private final ListOrdersCursorQryExe listOrdersCursorQryExe;
     private final PricePreviewQryExe pricePreviewQryExe;
     private final FindOrderByIdempotencyKeyQryExe findOrderByIdempotencyKeyQryExe;
 
@@ -67,6 +70,11 @@ public class OrderServiceImpl implements OrderServiceI {
     @Override
     public List<OrderDTO> listByUser(Long userId, int page, int size) {
         return listOrdersQryExe.execute(new ListOrdersQry(userId, page, size));
+    }
+
+    @Override
+    public OrderCursorPage listByUserCursor(Long userId, String cursor, int size) {
+        return listOrdersCursorQryExe.execute(new com.lion.orderplatform.order.app.dto.ListOrdersCursorQry(userId, cursor, size));
     }
 
     @Override

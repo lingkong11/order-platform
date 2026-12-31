@@ -6,6 +6,7 @@ import com.lion.orderplatform.common.Result;
 import com.lion.orderplatform.order.adapter.ratelimit.CreateOrderRateLimiter;
 import com.lion.orderplatform.order.app.OrderServiceI;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
+import com.lion.orderplatform.order.app.dto.OrderCursorPage;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
@@ -92,6 +93,18 @@ public class OrderController {
     @GetMapping("/{orderNo}/status-logs")
     public Result<List<OrderStatusLogDTO>> listStatusLogs(@PathVariable String orderNo) {
         return Result.ok(orderService.listStatusLogs(orderNo));
+    }
+
+    /**
+     * 用户订单游标分页（深分页推荐）：GET /api/orders/cursor?userId=&cursor=&size=
+     * 响应 {items, nextCursor, hasMore}；cursor 为空表示首页。
+     */
+    @GetMapping("/cursor")
+    public Result<OrderCursorPage> listByCursor(
+            @RequestParam Long userId,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "10") int size) {
+        return Result.ok(orderService.listByUserCursor(userId, cursor, size));
     }
 
     @GetMapping

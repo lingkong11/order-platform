@@ -176,6 +176,9 @@ sequenceDiagram
 | 入口流量突增 | Sentinel 进程内 QPS 限流（`order:create`，`order.rate-limit.create-qps` 默认 100），超限快速失败 `B_RATE_LIMITED` → HTTP 429；限流在 Controller 第一行，先于幂等键与库存 |
 | 跨服务排查 | `X-Trace-Id` 入口读取/生成 → MDC(`traceId`) → 响应头回写；`TraceIdFeignInterceptor` 透传下游；日志 pattern 带 `%X{traceId:-}`（MQ 链路暂不透传） |
 | 运行指标 | Micrometer + `/actuator/prometheus`：`order.create{result}`、`order.create.latency`、`order.cancel`、`payment.callback`、`payment.refund`、`inventory.reserve`、`biz.errors{code}`、`outbox.messages{status}` |
+| 深分页 | `GET /api/orders/cursor`：`(created_at, id) < (?, ?)` seek，走 `idx_user_created (user_id, created_at DESC, id DESC)`；游标 `base64url(epochMilli:id)` |
+| 热表膨胀 | `OrderArchiveJob` 把终态（COMPLETED/CANCELLED/REFUNDED）且 `updated_at < now - 90d` 的订单按批（500）同事务搬到 `t_order_archive` / `t_order_item_archive` |
+| 分片路由 | `ShardRouter`：`floorMod(userId, 64)`，订单号 `O<两位分片>-<雪花ID>` 内嵌分片位（点查零广播）；真实分库数据源见 `docs/sharding.md`（扩展） |
 
 ## 5. 状态机
 
@@ -213,13 +216,13 @@ stateDiagram-v2
 
 ```
 com.lion.orderplatform.order
-├── adapter/        controller（OrderController / GlobalExceptionHandler）· mq（OrderPaidConsumer / OrderTimeoutConsumer）· job（OrderTimeoutJob）
+├── adapter/        controller（OrderController / GlobalExceptionHandler）· mq（OrderPaidConsumer / OrderTimeoutConsumer）· job（OrderTimeoutJob / OrderArchiveJob）· trace / ratelimit
 ├── app/            OrderServiceI + impl（薄壳）
 │   ├── dto/        CreateOrderCmd / CancelOrderCmd / GetOrderQry / ListOrdersQry / OrderDTO / OrderAssembler
-│   └── executor/   command：CreateOrderCmdExe / CancelOrderCmdExe / HandleOrderTimeoutCmdExe / HandleOrderPaidCmdExe
-│                   query：  GetOrderQryExe / ListOrdersQryExe / FindOrderByIdempotencyKeyQryExe / ExpiredOrdersQryExe
-├── domain/         order：Order 聚合 / OrderItem / Money；gateway：OrderGateway / InventoryGateway / IdempotencyGateway / ProcessedMessageGateway
-└── infrastructure/ persistence（OrderDO / Mapper / Converter / GatewayImpl）· client（InventoryFeignClient / InventoryGatewayImpl）· mq（OutboxRelay）
+│   └── executor/   command：CreateOrderCmdExe / CancelOrderCmdExe / HandleOrderTimeoutCmdExe / HandleOrderPaidCmdExe / HandleOrderRefundedCmdExe / ArchiveOrdersCmdExe
+│                   query：  GetOrderQryExe / ListOrdersQryExe / ListOrdersCursorQryExe / FindOrderByIdempotencyKeyQryExe / ExpiredOrdersQryExe
+├── domain/         order：Order 聚合 / OrderItem / Money / PriceCalculator / ShardRouter；gateway：OrderGateway / OrderArchiveGateway / InventoryGateway / IdempotencyGateway / ProcessedMessageGateway / UserCouponGateway
+└── infrastructure/ persistence（OrderDO / 归档 Mapper / Converter / GatewayImpl）· client（InventoryFeignClient / InventoryGatewayImpl / TraceIdFeignInterceptor）· mq（OutboxRelay / OutboxGauge）
 ```
 
 依赖方向：`adapter → app → domain ← infrastructure`。`ArchitectureTest`（ArchUnit）守住该规则与 Executor 命名。

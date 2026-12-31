@@ -3,6 +3,7 @@ package com.lion.orderplatform.order.app;
 import com.lion.orderplatform.common.dto.OrderPaidMessage;
 import com.lion.orderplatform.common.dto.OrderRefundedEvent;
 import com.lion.orderplatform.order.app.dto.CreateOrderCmd;
+import com.lion.orderplatform.order.app.dto.OrderCursorPage;
 import com.lion.orderplatform.order.app.dto.OrderDTO;
 import com.lion.orderplatform.order.app.dto.OrderStatusLogDTO;
 import com.lion.orderplatform.order.app.dto.PricePreviewDTO;
@@ -24,6 +25,9 @@ public interface OrderServiceI {
     OrderDTO cancel(String orderNo);
 
     List<OrderDTO> listByUser(Long userId, int page, int size);
+
+    /** 用户订单游标分页（seek，按 created_at/id 倒序，深分页稳定）。 */
+    OrderCursorPage listByUserCursor(Long userId, String cursor, int size);
 
     /** 价格试算（不产生写操作）。 */
     PricePreviewDTO previewPrice(PricePreviewQry qry);

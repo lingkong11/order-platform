@@ -23,9 +23,9 @@
 - **订单域建模**：订单状态机、幂等下单（`Idempotency-Key`）、超时关单
 - **消息可靠性**：Transactional Outbox 本地消息表、RocketMQ 延迟消息、消费幂等、指数退避重试、死信标记
 - **Redis**：Lua 脚本原子预扣库存、释放回补、不可用时自动降级到 DB
-- **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、深分页优化、慢 SQL 排查清单
+- **数据库设计**：索引设计（复合索引 / 唯一索引）、条件更新（防超卖）、游标（seek）分页、订单归档表 + 归档任务、分片路由（订单号内嵌分片位，见 `docs/sharding.md`）、慢 SQL 排查清单
 - **流量治理与可观测性**：Sentinel 进程内限流（下单接口 QPS 阈值，超限 429 `B_RATE_LIMITED`）、Micrometer + Actuator `/actuator/prometheus` 业务指标（`order.create` / `biz.errors` / `outbox.messages` 等）、`X-Trace-Id` 入口生成 + MDC + Feign 透传
-- **工程化**：测试（222 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 阶梯压测脚本
+- **工程化**：测试（238 个用例：单元 + 并发/故障注入，含 18 条 ArchUnit 架构规则）、Docker Compose 一键基础设施、演示脚本、k6 阶梯压测脚本
 
 > 📚 **学习视角**：本项目同时作为「电商下单经典场景」的学习型案例库来建设 —— 每个机制都按「场景 → 问题 → 方案对比 → 实现 → 验证 → 边界」沉淀。
 > 完整的学习路线、场景地图（16 个场景）与里程碑见 **[docs/DESIGN.md](docs/DESIGN.md)**。
@@ -96,7 +96,8 @@ mvn -pl gateway spring-boot:run
 | `POST` | `/api/orders/price-preview` | 价格试算（与下单共用 PriceCalculator：满减 + 优惠券 + 行分摊） |
 | `GET` | `/api/orders/{orderNo}` | 查询订单 |
 | `POST` | `/api/orders/{orderNo}/cancel` | 取消订单（释放库存） |
-| `GET` | `/api/orders?userId=&page=&size=` | 用户订单分页 |
+| `GET` | `/api/orders?userId=&page=&size=` | 用户订单分页（offset，浅页/兼容） |
+| `GET` | `/api/orders/cursor?userId=&cursor=&size=` | 用户订单游标分页（seek，深页推荐；返回 `{items,nextCursor,hasMore}`） |
 | `GET` | `/api/orders/{orderNo}/status-logs` | 订单状态流水（按时间正序） |
 | `POST` | `/api/inventory/reserve` | 预扣库存（order-service 内部调用） |
 | `POST` | `/api/inventory/confirm` | 确认扣减 |
@@ -149,12 +150,12 @@ mvn -pl gateway spring-boot:run
 mvn test
 ```
 
-共 222 个测试（单元 + H2 并发/故障注入），覆盖：
+共 238 个测试（单元 + H2 并发/故障注入），覆盖：
 
 | 模块 | 覆盖点 |
 | --- | --- |
 | `common` | Snowflake 唯一性 / 单调递增 / 非法参数；订单状态机合法与非法迁移 |
-| `order-service` | 领域模型（Order 状态机 / Money / PriceCalculator）· Command Executor（下单 / 取消 / 超时 / 支付成功 / 退款事件）· Query Executor（含订单列表）· 状态流水 · 限流器（Sentinel 资源隔离/阈值）· TraceId 过滤器与 Feign 拦截器 · Outbox Gauge · Controller 指标 · 进程内基准 · ArchUnit 架构规则 |
+| `order-service` | 领域模型（Order 状态机 / Money / PriceCalculator / ShardRouter）· Command Executor（下单 / 取消 / 超时 / 支付成功 / 退款事件 / 归档）· Query Executor（含 offset 与游标分页）· 状态流水 · 限流器（Sentinel 资源隔离/阈值）· TraceId 过滤器与 Feign 拦截器 · Outbox Gauge · Controller 指标 · 进程内基准 · ArchUnit 架构规则 |
 | `inventory-service` | 领域（Stock 不变量 / 预扣状态）· Reserve / Confirm / Release / Restock / Reconcile / GetStock 执行器（幂等 / Redis 三态与降级 / 热点分桶 / 对账差异）· Redis Lua 三态映射单测 · 并发不超卖 / 分桶并发 · ArchUnit 规则 |
 | `payment-service` | 领域（Payment 只允许 INIT 迁移）· Create / Callback（验签 + 时间窗 + 金额校验）/ Refund / Get / List 执行器 · 回调并发 / 退款并发（防超退）· Gateway 单测 · ArchUnit 规则 |
 
@@ -183,8 +184,9 @@ order-platform/
 - [docs/DESIGN.md](docs/DESIGN.md) — 学习型设计蓝图：16 个场景地图、方案对比、里程碑与验收标准
 - [docs/COLA-SPEC.md](docs/COLA-SPEC.md) — 实现规范（COLA 风格）：分层/包结构、CQRS、异常与错误码、命名、测试、PR 自检清单
 - [docs/architecture.md](docs/architecture.md) — 架构总览、时序图、可靠性设计、状态机、ADR
-- [docs/perf.md](docs/perf.md) — 索引设计、深分页优化、慢 SQL 排查清单、压测方法
-- [docs/cases/](docs/cases/) — 案例文档（C1 幂等下单 / C2 防超卖 / C6 分布式事务 / C7 消息可靠性 …）
+- [docs/perf.md](docs/perf.md) — 索引设计、深分页优化（含实测）、慢 SQL 排查清单、压测方法
+- [docs/sharding.md](docs/sharding.md) — 分库分表与订单号设计（分片键选型、路由矩阵、迁移路径）
+- [docs/cases/](docs/cases/) — 案例文档（C1 幂等下单 / C2 防超卖 / C6 分布式事务 / C7 消息可靠性 / C12 分页归档分片 / C13 限流 / C14 可观测 …）
 
 ## License
 

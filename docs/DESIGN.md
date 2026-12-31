@@ -22,11 +22,11 @@
 | 维度 | 已有 |
 | --- | --- |
 | 服务 | `gateway:8080` · `order-service:8081` · `inventory-service:8082` · `payment-service:8083` · `common` |
-| 数据表（13） | `t_order` `t_order_item` `t_stock` `t_stock_bucket` `t_stock_reservation` `t_payment` `t_refund` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` `t_user_coupon` `t_reconcile_diff` |
-| 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 + 热点分桶 + 对账 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 · 回调验签/金额校验/退款 · 价格计算与优惠券 · Sentinel 限流 · Micrometer 指标 · TraceId 透传 |
-| 接口 | `POST /api/orders`、`POST /api/orders/price-preview`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`、`GET /api/orders/{orderNo}/status-logs`；`/api/inventory/{reserve,confirm,release,restock,{skuId},reconcile-diffs}`；`/api/payments`、`/api/payments/{payNo}/callback`、`/api/payments/{payNo}/refunds`；`/actuator/prometheus` |
-| 测试 | 222 个测试（含 18 条 ArchUnit 架构规则、并发/故障注入用例；`mvn test` 全绿） |
-| 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md`（含进程内基准实测）· `docs/cases/C1–C14` |
+| 数据表（15） | `t_order` `t_order_item` `t_order_archive` `t_order_item_archive` `t_stock` `t_stock_bucket` `t_stock_reservation` `t_payment` `t_refund` `t_outbox` `t_consumed_message` `t_idempotent` `t_order_status_log` `t_user_coupon` `t_reconcile_diff` |
+| 已有机制 | 幂等下单（`t_idempotent`）· Redis Lua 预扣 + DB 条件更新 + 热点分桶 + 对账 · 超时关单（延迟消息 + 扫描兜底）· Outbox + 消费幂等 · CAS 状态机 · 指数退避重试/DEAD · 部分预扣失败回滚 · 回调验签/金额校验/退款 · 价格计算与优惠券 · Sentinel 限流 · Micrometer 指标 · TraceId 透传 · 游标分页 · 订单归档 · 分片路由（单号内嵌分片位） |
+| 接口 | `POST /api/orders`、`POST /api/orders/price-preview`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel`、`GET /api/orders/{orderNo}/status-logs`、`GET /api/orders/cursor`；`/api/inventory/{reserve,confirm,release,restock,{skuId},reconcile-diffs}`；`/api/payments`、`/api/payments/{payNo}/callback`、`/api/payments/{payNo}/refunds`；`/actuator/prometheus` |
+| 测试 | 238 个测试（含 18 条 ArchUnit 架构规则、并发/故障注入用例；`mvn test` 全绿） |
+| 文档 | `README.md` · `docs/architecture.md`（时序/可靠性/ADR）· `docs/perf.md`（含进程内基准实测）· `docs/sharding.md` · `docs/cases/C1–C14` |
 
 > 缺口见 [§8 现状差距](#8-现状差距-gap-analysis)。
 
@@ -70,7 +70,7 @@
 | --- | --- | --- | --- | --- |
 | S14 | 大促流量治理 | 热点 SKU 打满 DB、突发流量雪崩 | 库存分桶、Sentinel 限流、缓存、队列削峰 | 🟡（分桶 + 限流已做；缓存/降级/削峰留作扩展） |
 | S15 | 可观测性 | 出问题不知道卡在哪 | TraceId 透传、Micrometer 指标、结构化日志 | 🟡（TraceId + 指标已做；告警规则/OTel 留作扩展） |
-| S16 | 数据规模 | 单表千万行、深分页、订单归档 | 分库分表路由、游标分页、冷热分离、归档 | ⬜（M7） |
+| S16 | 数据规模 | 单表千万行、深分页、订单归档 | 分库分表路由、游标分页、冷热分离、归档 | ✅（游标分页 + 归档 + 路由最小实现；真实分片数据源留作扩展） |
 
 ---
 
@@ -137,14 +137,13 @@ t_refund             退款单     PK id, UK refund_no, UK(pay_no, idem_key)  �
 t_stock_bucket       库存分桶   PK(sku_id, bucket_no)   ← 热点 SKU 分桶
 t_reconcile_diff    对账差异   PK id, UK(biz_type, biz_id)  ← OPEN / RESOLVED
 t_user_coupon        用户优惠券 PK id, KEY(user_id, status)  ← CAS 核销 / 取消退券
+t_order_archive      订单归档   PK id, UK order_no        ← 终态且超保留期（默认 90 天）
+t_order_item_archive 明细归档   PK id, KEY order_no
 ```
 
 ### 4.2 规划新增表
 
-| 表 | 用途 | 关键字段 |
-| --- | --- | --- |
-| `t_order_archive` | 订单归档（S16，M7） | 归档表结构同 `t_order` + `archived_at` |
-| `t_order_item_archive` | 订单明细归档（S16，M7） | 结构同 `t_order_item` + `archived_at` |
+暂无（路线图 M1–M7 内提到的表都已落地）。后续扩展方向：`t_order_shard_x`（真实分片表）、`t_order_status_log_archive`、`t_outbox_archive`。
 
 ### 4.3 设计规范（每条都对应一个案例）
 
@@ -256,11 +255,12 @@ t_user_coupon        用户优惠券 PK id, KEY(user_id, status)  ← CAS 核销
 
 - 全部 `long` 分；`Money` 值对象封装加减/比较；禁止 `double`；退款/分摊用整数运算 + 余数分配；对账时逐单比对字符串化金额。
 
-### C12 订单号与分库分表（S16，规划）
+### C12 订单号、深分页、归档与分片（S16，已完成核心部分）
 
-- Snowflake 的构成（时间戳 41 + 机器 5 + 序列 12）与时钟回拨处理；订单号方案对比：UUID（无序、索引差）、DB 自增（需要额外序号服务、暴露量级）、Snowflake（趋势递增、可解析时间）。
-- 分库分表：按 `user_id` 分 64 表；查询维度 `user_id` 直接路由，`order_no` 内嵌分片位；`status + expire_at` 的扫描任务按全表遍历/归档表处理。
-- 深分页：`WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?` 游标分页（见 `docs/perf.md`）。
+- **游标分页**：`GET /api/orders/cursor`，`(created_at, id) < (?, ?)` 走 `idx_user_created (user_id, created_at DESC, id DESC)`；返回 `{items, nextCursor, hasMore}`；游标 `base64url(epochMilli:id)`，非法游标 400，size 上限 100。offset 分页保留兼容。
+- **归档**：`t_order_archive` / `t_order_item_archive`；只搬终态（COMPLETED/CANCELLED/REFUNDED）且 `updated_at` 早于 `now - 90 天`；`OrderArchiveJob` 每批 500 单同事务 `INSERT ... SELECT` + `DELETE`；`order.archive.*` 可配。
+- **分片路由**：`ShardRouter`（按 `user_id` 取模 64；订单号 `O<两位分片>-<雪花ID>` 内嵌分片位，点查零广播）；设计文档 `docs/sharding.md`（分片键选型 / 路由矩阵 / ShardingSphere 对比 / 迁移路径）。
+- **验证**：✅ 实测：`DeepPaginationTest`（H2 3000 行 150 页，offset 与游标序列完全一致；如实记录 H2 上游标不更快，见 `docs/cases/C12`）；`ArchiveOrdersCmdExeTest` 4 例（只搬超期终态 / 明细同搬 / 重复幂等 / 冲突整批回滚）；`ShardRouterTest` 5 例；`ListOrdersCursorQryExeTest` 6 例。详见 `docs/cases/C12-order-no-and-sharding.md`。
 
 ### C13 流量治理（S14，已完成限流部分）
 
@@ -284,7 +284,7 @@ t_user_coupon        用户优惠券 PK id, KEY(user_id, status)  ← CAS 核销
 
 | 层次 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 222 个） |
+| 单元测试 | JUnit 5 + Mockito | 状态机、金额、幂等冲突分支、库存补偿（现有 238 个） |
 | 并发测试 | JUnit + `CountDownLatch`/`ExecutorService` + H2（`MODE=MySQL`）+ 真实事务（`testsupport.H2Db`） | 同 key 并发、库存并发、支付与超时并发、支付回调并发 |
 | 集成测试 | Spring Boot Test + H2（无 docker 时） / Testcontainers（有 docker 时） | API → Service → Mapper |
 | 压测 | k6 阶梯压测（`scripts/k6-order.js`）+ 进程内基准（`OrderPathBenchmarkTest`） | 下单吞吐、超卖校验、RT 分布（基准已实测，k6 待有 Docker 环境执行） |
@@ -331,7 +331,7 @@ assertEquals(1, orderMapper.selectCount(null));  // 只生成 1 单
 | **M4 热点与对账** | `t_stock_bucket` 分桶 + Redis/DB 库存对账任务 + `t_reconcile_diff` | 分桶后并发不超卖；对账任务能发现人工制造的差异 | `C3 C12` | ✅ |
 | **M5 价格与优惠** | `PriceCalculator` 纯函数 + 价格快照 + 优惠券核销 CAS | 优惠组合用例表全绿；同券并发只核销一次 | `C10`（价）`C11` | ✅ |
 | **M6 流量治理与可观测** | Sentinel 限流/降级、Micrometer 指标、TraceId 透传、k6 阶梯压测报告 | 压测报告（QPS/RT/错误率）+ 指标截图/日志 | `C13 C14` | ✅（k6 压测未实测） |
-| **M7 数据规模** | 游标分页、归档表、分片路由设计（文档 + 最小实现） | 深分页对比测试；路由单测 | `C12`（S16） | 🚧 |
+| **M7 数据规模** | 游标分页、归档表、分片路由设计（文档 + 最小实现） | 深分页对比测试；路由单测 | `C12`（S16） | ✅ |
 
 > 顺序原则：**先把「 correctness（正确性）」练扎实（M1–M3），再练「performance / scale」（M4–M7）**。
 

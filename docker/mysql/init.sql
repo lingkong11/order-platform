@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS t_order (
   updated_at   DATETIME(3)  NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_order_no (order_no),
-  KEY idx_user_created (user_id, created_at DESC),
+  KEY idx_user_created (user_id, created_at DESC, id DESC),
   KEY idx_status_expire (status, expire_at)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单主表';
 
@@ -34,6 +34,40 @@ CREATE TABLE IF NOT EXISTS t_order_item (
   PRIMARY KEY (id),
   KEY idx_order_no (order_no)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单明细';
+
+-- 归档表（M7）：终态且超过保留期的订单由 OrderArchiveJob 从主表搬入，结构与主表一致 + archived_at
+CREATE TABLE IF NOT EXISTS t_order_archive (
+  id           BIGINT       NOT NULL,
+  order_no     VARCHAR(32)  NOT NULL,
+  user_id      BIGINT       NOT NULL,
+  total_amount BIGINT       NOT NULL,
+  original_amount BIGINT    NOT NULL DEFAULT 0,
+  discount_amount BIGINT    NOT NULL DEFAULT 0,
+  user_coupon_id  BIGINT,
+  refunded_amount BIGINT    NOT NULL DEFAULT 0,
+  status       VARCHAR(20)  NOT NULL,
+  expire_at    DATETIME(3)  NOT NULL,
+  created_at   DATETIME(3)  NOT NULL,
+  updated_at   DATETIME(3)  NOT NULL,
+  archived_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_order_archive_no (order_no),
+  KEY idx_order_archive_user (user_id, created_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单归档表';
+
+CREATE TABLE IF NOT EXISTS t_order_item_archive (
+  id        BIGINT       NOT NULL,
+  order_no  VARCHAR(32)  NOT NULL,
+  sku_id    BIGINT       NOT NULL,
+  sku_name  VARCHAR(128) NOT NULL,
+  price     BIGINT       NOT NULL,
+  qty       INT          NOT NULL,
+  discount_amount BIGINT NOT NULL DEFAULT 0,
+  archived_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_order_item_archive_no (order_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单明细归档表';
+
 
 -- ============================================================
 -- 库存域
